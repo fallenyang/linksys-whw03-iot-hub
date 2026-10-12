@@ -1,17 +1,187 @@
-# Linksys WHW03 Dedicated BLE & Zigbee IoT Hub
+# Linksys Velop WHW03 Dedicated BLE & Zigbee IoT Gateway
 
-This project repurposes a **Linksys Velop WHW03** mesh router running **ImmortalWrt 24.10 / Linux 6.6** into a dedicated **BLE (Bluetooth Low Energy) and Zigbee Smart Home Coordinator & Hub**.
+This project repurposes a **Linksys Velop WHW03** mesh node into a high-performance **Bluetooth Low Energy (BLE)** and **Zigbee 3.0 Coordinator & Smart Home Gateway**, integrating with **Sinric Pro** (for native Amazon Alexa & Google Home control) and exposing a local real-time Web GUI dashboard.
 
-## Hardware Discovered & Verified
-- **SoC:** Qualcomm IPQ4019 Quad-Core ARM Cortex-A7 (717 MHz)
-- **RAM:** 512 MB DDR3 (360+ MB available)
-- **Storage:** 4 GB eMMC (3.1 GB free on `/mnt/mmcblk0p19`)
-- **Zigbee Radio:** Silicon Labs **EM3581** on SPI (`/dev/spidev1.0`, `silabs,em3581` DT node)
-- **BLE Radio:** Qualcomm **CSR8811** on UART (`/dev/ttyMSM1`, `hci_uart` module)
-- **Networking:** Dual Gigabit Ethernet
+---
 
-## Objectives
-1. Disable all router/firewall/AP functions to dedicate 100% of the hardware to IoT services.
-2. Initialize and attach the CSR8811 BLE radio (`hci0`).
-3. Connect and interface with the EM3581 Zigbee coordinator over SPI via EZSP.
-4. Expose BLE and Zigbee telemetry over local LAN (MQTT / TCP Socket / Sinric Pro).
+## 1. Hardware Architecture & Verification
+
+The Linksys Velop WHW03 V1 hardware features two dedicated IoT radio co-processors in addition to its Qualcomm Wi-Fi radios:
+
+| Subsystem | Hardware Controller | Interface / Bus | Kernel Node | Details & Firmware |
+| :--- | :--- | :--- | :--- | :--- |
+| **Host CPU** | Qualcomm IPQ4019 Quad-Core ARMv7 | Internal AXI | SoC | 717 MHz, 512 MB DDR3, 4 GB eMMC |
+| **Zigbee 3.0** | Silicon Labs **EM3581** | SPI Controller 1 | `/dev/spidev1.0` | EZSP v8 NCP firmware, TCP bridge on port `8888` |
+| **Bluetooth LE** | Qualcomm **CSR8811 A08** | BLSP1 UART2 | `/dev/ttyMSM2` | BCSP line discipline, 115200 baud, LMP 4.2 (0x2918) |
+| **Network Uplink** | IPQ4019 5GHz Wi-Fi STA / Dual GbE | `phy0-sta0` / `eth0` | `192.168.0.1` | Wi-Fi Station client + Ethernet WAN fallback |
+
+---
+
+## 2. Engineering Journey: Reviving the CSR8811 Bluetooth Subsystem
+
+Bringing up the onboard Qualcomm CSR8811 Bluetooth controller on modern OpenWrt / Linux kernels presented unique hardware and protocol challenges. Below is the detailed breakdown of the investigation, root causes, and solutions implemented.
+
+### Challenge 1: The "Silent" BLSP1 UART Port (`/dev/ttyMSM2`)
+- **Symptom:** During initial boot on modern OpenWrt (Linux 6.6 / 6.12), the serial device `/dev/ttyMSM2` (BLSP1 UART2 at physical MMIO `0x78b0000`, IRQ 33) would refuse all I/O or freeze `hciattach`.
+- **Root Cause:** Qualcomm's clock controller (`gcc-ipq4019`) did not initialize the UART branch clock `blsp1_uart2_apps_clk_src` because the device tree node for BLSP1 UART2 was marked without an active clock consumer in the standard upstream DTS.
+- **Solution:** An unbind/bind cycle on the driver re-registers the clock tree and brings up the peripheral cleanly:
+  ```sh
+  echo -n "78b0000.serial" > /sys/bus/platform/drivers/msm_serial/unbind
+  echo -n "78b0000.serial" > /sys/bus/platform/drivers/msm_serial/bind
+  ```
+  This creates `/dev/ttyMSM2` with `uartclk = 1843200`, fully powered and ready for communication.
+
+### Challenge 2: Hardware Reset and Power Sequencing
+- **GPIO Line:** The CSR8811 reset pin is routed to SoC GPIO 60 (Linux GPIO line `572` in `gpiochip512`).
+- **Sequencing:** To ensure the chip boots from its ROM state:
+  ```sh
+  echo 572 > /sys/class/gpio/export
+  echo out > /sys/class/gpio/gpio572/direction
+  echo 0 > /sys/class/gpio/gpio572/value && sleep 0.1
+  echo 1 > /sys/class/gpio/gpio572/value && sleep 0.2
+  ```
+
+### Challenge 3: Transport Protocol (BCSP vs H4) & PSKey Calibration
+- **Transport Line Discipline:** The CSR8811 on WHW03 communicates via **BCSP (BlueCore Serial Protocol)** with SLIP-like CRC encapsulation, not standard 4-wire H4.
+- **Attachment:**
+  ```sh
+  /usr/bin/hciattach /dev/ttyMSM2 bcsp 115200 noflow
+  ```
+- **Radio Calibration:** To enable full Bluetooth 4.2 capabilities and link budgets, the factory calibration profile is loaded using Linksys factory parameters via `bccmd`:
+  ```sh
+  /usr/bin/bccmd psload -r /etc/psr_v1/pb-234-csr8x11-rev2.FCC.psr
+  ```
+  Resulting state: **HCI Version 4.2 (0x8), LMP Version 4.2 (Subversion 0x2918)** on interface `hci0`.
+
+---
+
+## 3. BLE Device Integration & Protocol Secrets
+
+### 3.1 SwitchBot Bot Control (Motor Actuation)
+SwitchBot Bot (`WoHand`) operates under Bluetooth Low Energy GATT service `cba20d00-224d-11e6-9fb8-0002a5d5c51b`.
+
+1. **Characteristic Handles Discovery:**
+   - Characteristic Declaration Handle: `0x0012` (`cba20002-224d-11e6-9fb8-0002a5d5c51b`)
+   - **Characteristic Value Handle: `0x0013`** *(Writing to declaration 0x0012 is rejected by the Bot; writes must target value handle `0x0013`)*
+   - Client Characteristic Configuration Descriptor (CCCD): `0x0011`
+2. **Duty Cycle & Hibernation Handling:**
+   - The Bot sleeps ~90% of the time to preserve its CR2 battery (500+ day battery life).
+   - Attempting an arbitrary connection while the Bot's radio is sleeping results in connection aborts (`0x0e`).
+   - **Solution:** Our driver starts an ultra-low latency LE scan, synchronizes with the incoming advertising beacon window, and immediately fires `HCI_LE_Create_Connection` (`0x200d`) with random address type (`AddrType = 1`).
+3. **Payload Structure:**
+   - **Press:** `57 01 00`
+   - **Turn ON:** `57 01 01`
+   - **Turn OFF:** `57 01 02`
+   Both ATT Write Command (`0x52`) and Write Request (`0x12`) are transmitted, returning positive ACK: `01ff00`.
+
+### 3.2 SwitchBot Motion Sensor (Real-time Telemetry)
+The SwitchBot Motion Sensor (`WoSensor`) broadcasts encrypted and unencrypted telemetry beacons in both `ADV_IND` and `SCAN_RSP`:
+- **Service Data UUID:** `0xFD3D`
+- **Device Type:** Model `'s'` (`0x73`)
+- **Status Byte 1 (offset 1):** Bit 6 (`0x40`) represents PIR Motion:
+  - `0`: **Clear / Idle (No Motion)**
+  - `1`: **Motion Detected**
+- **Battery Byte 2 (offset 2):** Battery capacity (`0 - 100%`)
+- **Light Intensity (offset 5):**
+  - `0x01`: Dark
+  - `0x02`: Bright
+- **Active Scanning Uplink:** When motion is detected, the sensor emits an immediate multi-packet advertising burst (`4-5 packets/sec`). Our background monitor parses this in real-time with zero polling delay.
+
+---
+
+## 4. Software Architecture
+
+```
+                       +---------------------------------------+
+                       |   Sinric Pro Cloud (ws.sinric.pro)    |
+                       |      (Alexa / Google Home Skills)     |
+                       +-------------------+-------------------+
+                                           | WebSocket (WSS)
+                                           | HMAC-SHA256 Signed
++------------------------------------------v------------------------------------------+
+|  Linksys Velop WHW03 (OpenWrt Gateway)                                               |
+|                                                                                      |
+|   +------------------------------------+    +------------------------------------+   |
+|   | /root/sinric_hub.py                |    | /www/cgi-bin/api.cgi               |   |
+|   | - WebSocket client for Sinric Pro  |    | - REST API for Web GUI             |   |
+|   | - Passive & Active BLE Beacon Mon  |    | - Dispatches commands to local CLI |   |
+|   | - Live state cache (/tmp/sensor)   |    +------------------+-----------------+   |
+|   +------------------+-----------------+                       |                     |
+|                      |                                         |                     |
+|                      +--------------------+--------------------+                     |
+|                                           |                                          |
+|                               +-----------v-----------+                              |
+|                               | /usr/sbin/switchbot_ctl|                             |
+|                               | Raw HCI Socket Driver |                              |
+|                               +-----------+-----------+                              |
+|                                           |                                          |
+|                                   +-------v-------+                                  |
+|                                   |  hci0 (CSR8811)|                                 |
+|                                   +-------+-------+                                  |
+|                                           |                                          |
++-------------------------------------------|------------------------------------------+
+                                            | 2.4GHz BLE
+                       +--------------------+--------------------+
+                       |                                         |
+            +----------v----------+                   +----------v----------+
+            |   SwitchBot Bot     |                   | SwitchBot Motion    |
+            |   (GATT Motor Arm)  |                   | (PIR Beacon Telemetry)|
+            +---------------------+                   +---------------------+
+```
+
+---
+
+## 5. Web Interface & Endpoints
+
+- **Web GUI:** Available directly on port 80: `http://192.168.0.1/` (or Wi-Fi STA IP).
+  - **Overview:** System status, dual WAN IP, RAM/CPU metrics, coordinator badges.
+  - **Bluetooth & SwitchBot:**
+    - Live paired list with real-time motion indicators (**`🚨 MOTION DETECTED`** / **`💤 CLEAR / IDLE`**).
+    - Battery percentage, ambient light levels, and last-seen timestamps.
+    - One-click trigger buttons: **⚡ Press**, **Turn ON**, **Turn OFF**.
+    - Manual device pairing and live BLE scan.
+  - **Zigbee 3.0:** Network permit-join, device mapping, EZSP v8 bridge status.
+  - **Sinric Pro Cloud:** Config editor and bridge daemon status.
+- **REST API (`/cgi-bin/api.cgi`):**
+  - `?action=status`: Full system and subsystem health metrics.
+  - `?action=ble_paired`: Active paired devices with live sensor telemetry.
+  - `?action=ble_trigger&mac=<MAC>&cmd=press`: Execute motor arm actuation.
+  - `?action=ble_scan`: Discover nearby BLE peripherals.
+
+---
+
+## 6. Installation & Configuration
+
+1. Copy configuration template:
+   ```sh
+   cp /etc/sinric_config.json.example /etc/sinric_config.json
+   ```
+2. Insert your Sinric Pro credentials and device IDs:
+   ```json
+   {
+     "sinricpro": {
+       "app_key": "YOUR_APP_KEY",
+       "app_secret": "YOUR_APP_SECRET"
+     },
+     "devices": [
+       {
+         "name": "Living Room Bot",
+         "type": "switch",
+         "sinric_id": "YOUR_SWITCH_ID",
+         "protocol": "ble",
+         "mac": "AA:BB:CC:DD:EE:01"
+       },
+       {
+         "name": "Hallway Motion",
+         "type": "motion",
+         "sinric_id": "YOUR_MOTION_ID",
+         "protocol": "ble",
+         "mac": "AA:BB:CC:DD:EE:02"
+       }
+     ]
+   }
+   ```
+3. Restart the cloud bridge:
+   ```sh
+   /etc/init.d/sinric-bridge restart
+   ```

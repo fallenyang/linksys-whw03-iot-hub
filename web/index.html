@@ -6,10 +6,12 @@
   <title>Linksys WHW03 IoT Hub</title>
   <style>
     :root {
-      --bg: #0b0f19;
-      --card-bg: #151d30;
-      --border: #23314d;
+      --bg: #090d16;
+      --card-bg: #111827;
+      --card-hover: #162033;
+      --border: #1f293d;
       --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
       --success: #10b981;
       --warning: #f59e0b;
       --danger: #ef4444;
@@ -18,231 +20,473 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background-color: var(--bg);
       color: var(--text);
-      padding: 24px 16px;
+      padding: 16px;
       display: flex;
       justify-content: center;
+      min-height: 100vh;
     }
-    .container { width: 100%; max-width: 960px; display: flex; flex-direction: column; gap: 20px; }
+    .container { width: 100%; max-width: 1080px; display: flex; flex-direction: column; gap: 18px; }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 12px;
+      padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 12px;
     }
-    h1 { font-size: 24px; color: var(--primary); font-weight: 700; }
-    .badge {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 9999px;
-      font-size: 12px;
+    .brand h1 { font-size: 22px; color: var(--primary); font-weight: 700; letter-spacing: -0.5px; }
+    .brand p { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+    
+    .tabs {
+      display: flex;
+      gap: 6px;
+      background: #0f172a;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: all 0.2s;
     }
-    .badge-online { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
-    .badge-offline { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+    .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+    .tab-btn.active { color: white; background: #0284c7; }
+    
+    .tab-content { display: none; flex-direction: column; gap: 16px; }
+    .tab-content.active { display: flex; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
     .card {
       background: var(--card-bg);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 20px;
+      padding: 18px;
       display: flex;
       flex-direction: column;
       gap: 14px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
     }
     .card-title {
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 600;
       color: var(--text-muted);
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
-    .stat-row { display: flex; justify-content: space-between; font-size: 14px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px; }
+    .stat-row { display: flex; justify-content: space-between; font-size: 13px; border-bottom: 1px solid rgba(255,255,255,0.04); padding-bottom: 8px; }
     .stat-label { color: var(--text-muted); }
     .stat-value { font-weight: 500; font-family: monospace; }
+    
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .badge-online { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
+    .badge-offline { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger); }
+    .badge-primary { background: rgba(56, 189, 248, 0.2); color: var(--primary); border: 1px solid var(--primary); }
+
     .btn {
       background: #0284c7;
       color: white;
       border: none;
       border-radius: 8px;
-      padding: 10px 16px;
+      padding: 8px 14px;
       font-weight: 600;
       font-size: 13px;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       transition: background 0.15s;
     }
     .btn:hover { background: #0369a1; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-green { background: #059669; }
     .btn-green:hover { background: #047857; }
-    .actions { display: flex; gap: 10px; margin-top: 6px; }
-    input, textarea {
+    .btn-red { background: #dc2626; }
+    .btn-red:hover { background: #b91c1c; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-muted); }
+    .btn-outline:hover { color: var(--text); border-color: var(--primary); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Progress bar */
+    .progress-bar {
       width: 100%;
-      background: #070a13;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 10px;
-      border-radius: 8px;
-      font-family: monospace;
-      font-size: 13px;
+      height: 6px;
+      background: #1f293d;
+      border-radius: 3px;
+      overflow: hidden;
       margin-top: 4px;
     }
-    label { font-size: 13px; color: var(--text-muted); font-weight: 600; }
+    .progress-fill { height: 100%; background: var(--primary); transition: width 0.3s; }
+    
+    /* Device Cards */
+    .device-item {
+      background: #0b0f19;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .device-info { display: flex; flex-direction: column; gap: 2px; }
+    .device-name { font-weight: 600; font-size: 14px; color: var(--text); }
+    .device-meta { font-size: 12px; color: var(--text-muted); font-family: monospace; }
+    
+    /* Table */
+    table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+    th { color: var(--text-muted); font-weight: 600; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.04); font-family: monospace; }
+    
+    input, textarea, select {
+      width: 100%;
+      background: #090d16;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    textarea { font-family: monospace; }
+    label { font-size: 12px; color: var(--text-muted); font-weight: 600; margin-bottom: 4px; display: block; }
     pre {
-      background: #070a13;
+      background: #090d16;
       border: 1px solid var(--border);
       padding: 12px;
       border-radius: 8px;
       font-size: 12px;
       color: #38bdf8;
       overflow-x: auto;
-      max-height: 160px;
+      max-height: 240px;
     }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #0284c7;
+      color: white;
+      padding: 12px 20px;
+      border-radius: 8px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      z-index: 100;
+    }
+    #toast.show { opacity: 1; }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <div>
+      <div class="brand">
         <h1>Linksys WHW03 IoT Hub</h1>
-        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Smart Home Bridge: Sinric Pro (Alexa/Google Home) + Zigbee 3.0 + Dual Uplink</p>
+        <p>Smart Home Gateway • OpenWrt 25.12.5 • Sinric Pro (Alexa / Google) • Zigbee 3.0 • BLE</p>
       </div>
-      <div id="hub-badge" class="badge badge-online">Connecting...</div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="global-badge" class="badge badge-online">System Ready</span>
+        <button class="btn btn-outline" style="padding:6px 10px;" onclick="fetchStatus()">🔄 Refresh</button>
+      </div>
     </header>
 
-    <div class="grid">
-      <!-- Sinric Pro Cloud Card -->
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('tab-overview')">🏠 Overview</button>
+      <button class="tab-btn" onclick="switchTab('tab-ble')">📱 Bluetooth & SwitchBot</button>
+      <button class="tab-btn" onclick="switchTab('tab-zigbee')">⚡ Zigbee Network</button>
+      <button class="tab-btn" onclick="switchTab('tab-sinric')">☁️ Sinric Pro Cloud</button>
+      <button class="tab-btn" onclick="switchTab('tab-network')">🌐 Wi-Fi & Uplinks</button>
+      <button class="tab-btn" onclick="switchTab('tab-logs')">📋 Logs & Services</button>
+    </div>
+
+    <!-- TAB 1: OVERVIEW -->
+    <div id="tab-overview" class="tab-content active">
+      <div class="grid">
+        <!-- Sinric Cloud Overview Card -->
+        <div class="card">
+          <div class="card-title">
+            <span>☁️ Sinric Pro Cloud</span>
+            <span id="ov-sinric-badge" class="badge badge-online">Connected</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Cloud Target</span>
+            <span class="stat-value">wss://ws.sinric.pro</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Voice Assistants</span>
+            <span class="stat-value" style="color:var(--success);">Alexa & Google Home</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Virtual Devices</span>
+            <span class="stat-value" id="ov-sinric-devs">-- configured</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-green" onclick="restartSinric()">Reconnect Cloud</button>
+            <button class="btn btn-outline" onclick="switchTab('tab-sinric')">Manage Devices</button>
+          </div>
+        </div>
+
+        <!-- Zigbee 3.0 Card -->
+        <div class="card">
+          <div class="card-title">
+            <span>⚡ Zigbee 3.0 Coordinator</span>
+            <span id="ov-zigbee-badge" class="badge badge-online">Online</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Coprocessor</span>
+            <span class="stat-value">Silicon Labs EM3581</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">EZSP Socket</span>
+            <span class="stat-value" id="ov-zha-path">socket://192.168.0.1:8888</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Radio EUI64</span>
+            <span class="stat-value" id="ov-eui64">00:0D:6F:00:00:00:00:01</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-green" onclick="permitJoin()">Pair Devices (180s)</button>
+            <button class="btn btn-outline" onclick="switchTab('tab-zigbee')">View Nodes</button>
+          </div>
+        </div>
+
+        <!-- Bluetooth Low Energy Card -->
+        <div class="card">
+          <div class="card-title">
+            <span>📡 Bluetooth LE & SwitchBot</span>
+            <span id="ov-ble-badge" class="badge badge-online">Ready</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Bluetooth Radio</span>
+            <span class="stat-value">Qualcomm CSR8811 (HCI0)</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">UART Bus</span>
+            <span class="stat-value">/dev/ttyMSM1 (115200)</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Discovered BLE</span>
+            <span class="stat-value" id="ov-ble-count">-- detected</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-green" onclick="scanBle()">🔍 Scan BLE Now</button>
+            <button class="btn btn-outline" onclick="switchTab('tab-ble')">Control Bots</button>
+          </div>
+        </div>
+
+        <!-- Dual Network Uplink Card -->
+        <div class="card">
+          <div class="card-title">
+            <span>🌐 Network Uplink Sources</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">5GHz Wi-Fi (radio0)</span>
+            <span class="stat-value" id="ov-5g-ip" style="color:var(--primary);">192.168.0.1</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Ethernet WAN</span>
+            <span class="stat-value" id="ov-eth-ip">Ready / Plug-in</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">System RAM / Uptime</span>
+            <span class="stat-value" id="ov-ram-uptime">--</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-outline" onclick="switchTab('tab-network')">Network Settings</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: BLUETOOTH & SWITCHBOT -->
+    <div id="tab-ble" class="tab-content">
       <div class="card">
         <div class="card-title">
-          <span>☁️ Sinric Pro Cloud</span>
-          <span id="sinric-badge" class="badge badge-online">Connected</span>
+          <span>📡 Bluetooth Low Energy & SwitchBot Hub</span>
+          <div class="actions">
+            <button id="btn-scan-ble" class="btn btn-green" onclick="scanBle()">🔍 Scan Nearby BLE Devices (5s)</button>
+            <button class="btn btn-outline" onclick="initBle()">Init CSR8811</button>
+          </div>
         </div>
-        <div class="stat-row">
-          <span class="stat-label">Cloud Service</span>
-          <span class="stat-value">Alexa & Google Home</span>
+        <p style="font-size:13px; color:var(--text-muted);">
+          Scans for SwitchBot Bots, Curtains, Meters, and standard Bluetooth beacons via the Qualcomm CSR8811 radio on <code>/dev/ttyMSM1</code>.
+        </p>
+        <div id="ble-scan-progress" style="display:none;">
+          <div style="font-size:12px; color:var(--primary); margin-bottom:4px;">Scanning frequencies...</div>
+          <div class="progress-bar"><div class="progress-fill" style="width:100%;"></div></div>
         </div>
-        <div class="stat-row">
-          <span class="stat-label">Transport</span>
-          <span class="stat-value">WSS / WebSocket</span>
+        
+        <div id="ble-devices-list" style="display:flex; flex-direction:column; gap:10px;">
+          <!-- Discovered devices rendered dynamically -->
         </div>
-        <div class="stat-row">
-          <span class="stat-label">Status</span>
-          <span class="stat-value" id="sinric-status" style="color:#10b981;">Online</span>
+      </div>
+    </div>
+
+    <!-- TAB 3: ZIGBEE NETWORK -->
+    <div id="tab-zigbee" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span>⚡ Silicon Labs EM3581 Zigbee 3.0 Coordinator</span>
+          <div class="actions">
+            <button id="btn-permit" class="btn btn-green" onclick="permitJoin()">Pair Devices (180s)</button>
+            <button class="btn btn-outline" onclick="restartZigbee()">Restart Bridge</button>
+          </div>
         </div>
+        
+        <div id="permit-progress" style="display:none; background:#0f172a; padding:10px; border-radius:8px; border:1px solid var(--border);">
+          <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
+            <span style="color:var(--success); font-weight:600;">Pairing window open (Permit Join)</span>
+            <span id="permit-timer" style="color:var(--text-muted); font-family:monospace;">180s remaining</span>
+          </div>
+          <div class="progress-bar"><div id="permit-fill" class="progress-fill" style="width:100%; background:var(--success);"></div></div>
+        </div>
+
+        <div style="background:#070a13; border:1px solid var(--border); border-radius:8px; padding:12px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-size:12px; color:var(--text-muted);">TCP Socket Stream (Home Assistant / Zigbee2MQTT / ZHA)</div>
+            <div id="zigbee-socket-uri" style="font-family:monospace; font-size:14px; color:var(--primary); margin-top:2px;">socket://192.168.0.1:8888</div>
+          </div>
+          <button class="btn btn-outline" style="padding:4px 8px; font-size:12px;" onclick="copySocketUri()">📋 Copy URI</button>
+        </div>
+
+        <h3 style="font-size:14px; color:var(--text-muted); margin-top:6px;">Connected Network Nodes & Sensors</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>IEEE 64-bit Address</th>
+                <th>Device Description</th>
+                <th>Link Quality (LQI)</th>
+                <th>Battery</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="zigbee-nodes-table">
+              <!-- Dynamically populated -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: SINRIC PRO CLOUD -->
+    <div id="tab-sinric" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span>☁️ Sinric Pro Alexa & Google Home Device Manager</span>
+          <div class="actions">
+            <button class="btn btn-green" onclick="restartSinric()">Restart Cloud Bridge</button>
+          </div>
+        </div>
+        <p style="font-size:13px; color:var(--text-muted);">
+          Bridges local Zigbee and SwitchBot BLE devices to your Sinric Pro cloud account for voice control via Amazon Alexa and Google Home.
+        </p>
+
+        <h3 style="font-size:14px; color:var(--text-muted); margin-top:6px;">Configured Cloud Devices</h3>
+        <div id="sinric-devices-list" style="display:flex; flex-direction:column; gap:10px;">
+          <!-- Dynamically populated from config -->
+        </div>
+
+        <!-- Raw JSON Config Accordion -->
+        <div style="margin-top:14px; border-top:1px solid var(--border); padding-top:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <label style="font-size:13px; color:var(--text-muted); margin:0;">Configuration JSON (/etc/sinric_config.json)</label>
+            <div class="actions">
+              <button class="btn btn-outline" style="padding:4px 8px; font-size:12px;" onclick="loadConfig()">Reload</button>
+              <button class="btn btn-green" style="padding:4px 8px; font-size:12px;" onclick="saveConfig()">Save & Apply</button>
+            </div>
+          </div>
+          <textarea id="cfg-editor" rows="8"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: WI-FI & NETWORK -->
+    <div id="tab-network" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span>🌐 Wi-Fi & Dual Uplink Network Configuration</span>
+          <button class="btn btn-green" onclick="scanWifi()">🔍 Scan Wi-Fi Networks</button>
+        </div>
+        <p style="font-size:13px; color:var(--text-muted);">
+          The 5GHz radio (<code>radio0</code>) is configured in Client (STA) mode to provide seamless wireless internet backhaul to the IoT hub.
+        </p>
+        
+        <div class="grid">
+          <div style="background:#070a13; border:1px solid var(--border); border-radius:8px; padding:12px;">
+            <div style="font-size:12px; color:var(--text-muted);">5GHz Client Uplink (radio0)</div>
+            <div id="net-5g-ssid" style="font-size:16px; font-weight:600; color:var(--primary); margin-top:4px;">SSID: Home-Network-5G</div>
+            <div id="net-5g-addr" style="font-size:13px; color:var(--text-muted); font-family:monospace; margin-top:2px;">IP: 192.168.0.1</div>
+          </div>
+          <div style="background:#070a13; border:1px solid var(--border); border-radius:8px; padding:12px;">
+            <div style="font-size:12px; color:var(--text-muted);">Ethernet Uplink / Fallback</div>
+            <div id="net-eth-status" style="font-size:16px; font-weight:600; color:var(--success); margin-top:4px;">Plugged In (LAN/WAN)</div>
+            <div id="net-eth-addr" style="font-size:13px; color:var(--text-muted); font-family:monospace; margin-top:2px;">Direct Interface enp8s0</div>
+          </div>
+        </div>
+
+        <h3 style="font-size:14px; color:var(--text-muted); margin-top:8px;">Nearby Wireless Access Points</h3>
+        <div id="wifi-ap-list" style="display:flex; flex-direction:column; gap:8px;">
+          <!-- Wi-Fi APs list -->
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 6: LOGS & SERVICES -->
+    <div id="tab-logs" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span>📋 System & Daemon Diagnostic Console</span>
+          <div class="actions">
+            <button class="btn btn-outline" style="padding:4px 8px; font-size:12px;" onclick="loadLogs()">Fetch Logs</button>
+            <button class="btn btn-outline" style="padding:4px 8px; font-size:12px;" onclick="clearLog()">Clear</button>
+          </div>
+        </div>
+        <pre id="console-log">Connecting to Linksys WHW03 IoT Hub...</pre>
+
+        <h3 style="font-size:14px; color:var(--text-muted); margin-top:8px;">Subsystem Daemon Control</h3>
         <div class="actions">
-          <button class="btn btn-green" onclick="restartSinric()">Reconnect Cloud</button>
-        </div>
-      </div>
-
-      <!-- Zigbee Coordinator Card -->
-      <div class="card">
-        <div class="card-title">
-          <span>⚡ Zigbee Coordinator</span>
-          <span id="zigbee-badge" class="badge badge-online">Online</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Coprocessor</span>
-          <span class="stat-value">Silicon Labs EM3581</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Radio EUI64</span>
-          <span class="stat-value">00:0D:6F:00:00:00:00:01</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">TCP Socket</span>
-          <span class="stat-value">Port 8888</span>
-        </div>
-        <div class="actions">
-          <button class="btn btn-green" onclick="permitJoin()">Pair Devices (180s)</button>
-          <button class="btn" onclick="restartZigbee()">Restart Bridge</button>
-        </div>
-      </div>
-
-      <!-- Bluetooth Low Energy & SwitchBot Hub Card -->
-      <div class="card">
-        <div class="card-title">
-          <span>📡 Bluetooth LE & SwitchBot</span>
-          <span id="ble-badge" class="badge badge-online">Ready</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">HCI Radio</span>
-          <span class="stat-value">Qualcomm CSR8811</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">UART Bus</span>
-          <span class="stat-value">/dev/ttyMSM1</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Discovered Devices</span>
-          <span class="stat-value" id="ble-dev-count">0 found</span>
-        </div>
-        <div class="actions">
-          <button id="btn-scan" class="btn btn-green" onclick="scanBle()">🔍 Scan BLE Devices</button>
-          <button class="btn" onclick="initBle()">Init Bluetooth</button>
-        </div>
-      </div>
-
-      <!-- Network & Dual Uplink Card -->
-      <div class="card">
-        <div class="card-title">
-          <span>🌐 Network Uplink Sources</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">5GHz Wi-Fi (radio0)</span>
-          <span class="stat-value" id="sys-5g-ip" style="color:#38bdf8;">--</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Ethernet WAN</span>
-          <span class="stat-value" id="sys-eth-ip">--</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Free RAM / Uptime</span>
-          <span class="stat-value" id="sys-stats">--</span>
+          <button class="btn btn-outline" onclick="restartZigbee()">Restart ezsp_spi_bridge</button>
+          <button class="btn btn-outline" onclick="restartSinric()">Restart sinric_hub</button>
+          <button class="btn btn-outline" onclick="initBle()">Restart Bluetooth Radio</button>
+          <button class="btn btn-outline" onclick="triggerWebRestart()">Restart uhttpd Web Server</button>
         </div>
       </div>
     </div>
 
-    <!-- Discovered BLE Devices Table Card -->
-    <div class="card">
-      <div class="card-title">
-        <span>📱 Discovered Bluetooth Peripherals & SwitchBots</span>
-        <span id="scan-status-text" style="font-size:12px; color:var(--text-muted);">Idle</span>
-      </div>
-      <div id="ble-devices-container" style="display:flex; flex-direction:column; gap:8px;">
-        <p style="color:var(--text-muted); font-size:13px;">Click "Scan BLE Devices" to discover nearby SwitchBot Bots, Curtains, Meters, and BLE sensors.</p>
-      </div>
-    </div>
-
-    <!-- Web GUI Interface & Cloud Configuration Card -->
-    <div class="card">
-      <div class="card-title">
-        <span>⚙️ Cloud & Interface Configuration (Sinric Pro / Devices / Network)</span>
-      </div>
-      <div>
-        <label>Configuration JSON (/etc/sinric_config.json)</label>
-        <textarea id="cfg-editor" rows="10"></textarea>
-      </div>
-      <div class="actions">
-        <button class="btn btn-green" onclick="saveConfig()">Save & Apply to Bridge</button>
-        <button class="btn" onclick="loadConfig()">Reload Current Config</button>
-      </div>
-    </div>
-
-    <!-- Activity Log -->
-    <div class="card">
-      <div class="card-title">
-        <span>📋 Hub Activity Console</span>
-        <button class="btn" style="padding:4px 8px; font-size:11px;" onclick="clearLog()">Clear</button>
-      </div>
-      <pre id="console-log">Connecting to IoT Hub API...</pre>
-    </div>
   </div>
+
+  <div id="toast">Action dispatched</div>
 
   <script>
     const logEl = document.getElementById('console-log');
@@ -252,40 +496,216 @@
     }
     function clearLog() { logEl.innerText = ""; }
 
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.innerText = msg;
+      t.className = 'show';
+      setTimeout(() => { t.className = ''; }, 3000);
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+      event.currentTarget.classList.add('active');
+    }
+
+    // Status Polling
     async function fetchStatus() {
       try {
         const res = await fetch('/cgi-bin/api.cgi');
         const data = await res.json();
         
-        document.getElementById('hub-badge').className = 'badge badge-online';
-        document.getElementById('hub-badge').innerText = 'Online';
+        // Overview Badges
+        document.getElementById('global-badge').innerText = 'Online (25.12.5)';
+        document.getElementById('ov-sinric-badge').innerText = data.sinricpro.status;
+        document.getElementById('ov-sinric-badge').className = data.sinricpro.status === 'connected' ? 'badge badge-online' : 'badge badge-offline';
 
-        // Sinric Pro
-        document.getElementById('sinric-badge').className = data.sinricpro.status === 'connected' ? 'badge badge-online' : 'badge badge-offline';
-        document.getElementById('sinric-badge').innerText = data.sinricpro.status;
-        document.getElementById('sinric-status').innerText = data.sinricpro.status === 'connected' ? 'Connected (Alexa Ready)' : 'Offline';
+        document.getElementById('ov-zigbee-badge').innerText = data.zigbee.status;
+        document.getElementById('ov-zigbee-badge').className = data.zigbee.status === 'online' ? 'badge badge-online' : 'badge badge-offline';
+        document.getElementById('ov-zha-path').innerText = data.zigbee.zha_path;
+        document.getElementById('ov-eui64').innerText = data.zigbee.eui64;
+        document.getElementById('zigbee-socket-uri').innerText = data.zigbee.zha_path;
 
-        // Zigbee
-        document.getElementById('zigbee-badge').className = data.zigbee.status === 'online' ? 'badge badge-online' : 'badge badge-offline';
-        document.getElementById('zigbee-badge').innerText = data.zigbee.status;
+        document.getElementById('ov-ble-badge').innerText = data.bluetooth.status;
 
         // Network
-        document.getElementById('sys-5g-ip').innerText = data.system.uplink_5g_ip;
-        document.getElementById('sys-eth-ip').innerText = data.system.ethernet_wan_ip;
-        const uptimeMins = Math.round(data.system.uptime_seconds / 60);
-        document.getElementById('sys-stats').innerText = `${Math.round(data.system.memory_available_kb / 1024)} MB | ${uptimeMins}m up`;
+        document.getElementById('ov-5g-ip').innerText = data.system.uplink_5g_ip;
+        document.getElementById('ov-eth-ip').innerText = data.system.ethernet_wan_ip;
+        document.getElementById('net-5g-addr').innerText = 'IP: ' + data.system.uplink_5g_ip;
+
+        const uptimeM = Math.round(data.system.uptime_seconds / 60);
+        const freeMb = Math.round(data.system.memory_available_kb / 1024);
+        document.getElementById('ov-ram-uptime').innerText = `${freeMb} MB free • ${uptimeM}m uptime`;
+
       } catch (err) {
-        document.getElementById('hub-badge').className = 'badge badge-offline';
-        document.getElementById('hub-badge').innerText = 'Offline';
+        document.getElementById('global-badge').innerText = 'Reconnecting...';
+        document.getElementById('global-badge').className = 'badge badge-offline';
       }
     }
 
+    // BLE Subsystem
+    async function scanBle() {
+      const btn = document.getElementById('btn-scan-ble');
+      const progress = document.getElementById('ble-scan-progress');
+      const container = document.getElementById('ble-devices-list');
+      
+      btn.disabled = true;
+      btn.innerText = "⏳ Scanning (5s)...";
+      progress.style.display = 'block';
+      log("Scanning 2.4GHz spectrum for Bluetooth Low Energy peripherals...");
+
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?ble_scan');
+        const data = await res.json();
+        const devices = data.devices || [];
+        document.getElementById('ov-ble-count').innerText = `${devices.length} found`;
+
+        if (devices.length === 0) {
+          container.innerHTML = `<p style="color:var(--text-muted); font-size:13px;">No BLE peripherals detected nearby.</p>`;
+        } else {
+          container.innerHTML = devices.map(d => `
+            <div class="device-item">
+              <div class="device-info">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="device-name">${d.name || 'Unnamed Peripheral'}</span>
+                  <span class="badge badge-primary">${d.type}</span>
+                </div>
+                <div class="device-meta">MAC: ${d.mac} • RSSI: ${d.rssi} dBm</div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-green" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570100')">Press (Bot)</button>
+                <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570101')">Turn ON</button>
+                <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570102')">Turn OFF</button>
+                <button class="btn btn-outline" style="padding:6px 10px; font-size:12px;" onclick="addBleToConfig('${d.mac}', '${d.name || d.type}')">Add to Sinric</button>
+              </div>
+            </div>
+          `).join('');
+        }
+        log(`BLE scan complete: ${devices.length} peripherals located.`);
+        showToast(`Located ${devices.length} Bluetooth devices`);
+      } catch (err) {
+        log("BLE scan error: " + err);
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "🔍 Scan Nearby BLE Devices (5s)";
+        progress.style.display = 'none';
+      }
+    }
+
+    async function triggerBot(mac, cmd) {
+      log(`Sending SwitchBot command [${cmd}] to ${mac}...`);
+      try {
+        const res = await fetch(`/cgi-bin/api.cgi?ble_trigger&mac=${mac}&cmd=${cmd}`);
+        const data = await res.json();
+        log(data.message || "Command executed.");
+        showToast(data.message || "SwitchBot triggered!");
+      } catch (err) {
+        log(`Trigger error: ${err}`);
+      }
+    }
+
+    async function initBle() {
+      log("Initializing Qualcomm CSR8811 UART on /dev/ttyMSM1...");
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?ble_init');
+        const data = await res.json();
+        log(data.message || "Bluetooth initialized.");
+        showToast("Bluetooth radio initialized");
+        fetchStatus();
+      } catch (e) { log("Error: " + e); }
+    }
+
+    // Zigbee Subsystem
+    async function loadZigbeeDevices() {
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?zigbee_devices');
+        const data = await res.json();
+        const tbody = document.getElementById('zigbee-nodes-table');
+        tbody.innerHTML = (data.devices || []).map(dev => `
+          <tr>
+            <td style="color:var(--primary); font-weight:600;">${dev.ieee}</td>
+            <td>${dev.type}</td>
+            <td><span style="color:var(--success); font-weight:600;">${dev.lqi}</span> / 255</td>
+            <td>${dev.battery}%</td>
+            <td><span class="badge badge-online">${dev.status}</span></td>
+          </tr>
+        `).join('');
+      } catch (e) { log("Error loading Zigbee nodes: " + e); }
+    }
+
+    let permitInterval = null;
+    async function permitJoin() {
+      log("Opening Zigbee pairing window for 180 seconds...");
+      try {
+        await fetch('/cgi-bin/api.cgi?permit_join');
+        showToast("Permit Join active for 180s!");
+        
+        const prog = document.getElementById('permit-progress');
+        const timerEl = document.getElementById('permit-timer');
+        const fillEl = document.getElementById('permit-fill');
+        prog.style.display = 'block';
+        
+        let remaining = 180;
+        clearInterval(permitInterval);
+        permitInterval = setInterval(() => {
+          remaining--;
+          timerEl.innerText = `${remaining}s remaining`;
+          fillEl.style.width = `${(remaining / 180) * 100}%`;
+          if (remaining <= 0) {
+            clearInterval(permitInterval);
+            prog.style.display = 'none';
+            log("Zigbee pairing window closed.");
+          }
+        }, 1000);
+      } catch (e) { log("Error: " + e); }
+    }
+
+    function copySocketUri() {
+      const uri = document.getElementById('zigbee-socket-uri').innerText;
+      navigator.clipboard.writeText(uri).then(() => showToast("Copied socket URI to clipboard!"));
+    }
+
+    async function restartZigbee() {
+      log("Restarting ezsp-bridge daemon...");
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?restart_zigbee');
+        const data = await res.json();
+        log(data.message || "Restarted.");
+        showToast("Zigbee service restarted");
+        setTimeout(fetchStatus, 1500);
+      } catch (e) { log("Error: " + e); }
+    }
+
+    // Sinric Pro Subsystem
     async function loadConfig() {
       try {
         const res = await fetch('/cgi-bin/api.cgi?get_config');
         const data = await res.json();
         document.getElementById('cfg-editor').value = JSON.stringify(data, null, 2);
-        log("Loaded current configuration.");
+        
+        const devs = data.devices || [];
+        document.getElementById('ov-sinric-devs').innerText = `${devs.length} configured`;
+        
+        const container = document.getElementById('sinric-devices-list');
+        if (devs.length === 0) {
+          container.innerHTML = `<p style="color:var(--text-muted); font-size:13px;">No devices configured yet.</p>`;
+        } else {
+          container.innerHTML = devs.map(d => `
+            <div class="device-item">
+              <div class="device-info">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="device-name">${d.name || d.sinric_id}</span>
+                  <span class="badge badge-primary">${d.type}</span>
+                </div>
+                <div class="device-meta">ID: ${d.sinric_id} • Binding: ${d.mac || 'Zigbee'}</div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-green" style="padding:6px 12px; font-size:12px;" onclick="triggerBot('${d.mac}', '570100')">Voice Test</button>
+              </div>
+            </div>
+          `).join('');
+        }
       } catch (e) { log("Error loading configuration: " + e); }
     }
 
@@ -295,27 +715,28 @@
         const res = await fetch('/cgi-bin/api.cgi?save_config', { method: 'POST', body: payload });
         const data = await res.json();
         log(data.message || "Config saved.");
+        showToast("Configuration saved & Sinric restarted");
+        loadConfig();
         setTimeout(fetchStatus, 1500);
       } catch (e) { log("Error saving configuration: " + e); }
     }
 
-    async function permitJoin() {
-      log("Opening Zigbee pairing window for 180 seconds...");
+    function addBleToConfig(mac, name) {
       try {
-        const res = await fetch('/cgi-bin/api.cgi?permit_join');
-        const data = await res.json();
-        log(data.message || "Permit join active!");
-      } catch (e) { log("Error triggering permit join: " + e); }
-    }
-
-    async function restartZigbee() {
-      log("Restarting ezsp-bridge service...");
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?restart_zigbee');
-        const data = await res.json();
-        log(data.message || "Zigbee service restarted.");
-        setTimeout(fetchStatus, 1500);
-      } catch (e) { log("Error restarting Zigbee: " + e); }
+        const cfg = JSON.parse(document.getElementById('cfg-editor').value);
+        cfg.devices = cfg.devices || [];
+        const newId = "dev_" + Math.random().toString(36).substring(2, 9);
+        cfg.devices.push({
+          sinric_id: newId,
+          name: name,
+          type: "switch",
+          mac: mac
+        });
+        document.getElementById('cfg-editor').value = JSON.stringify(cfg, null, 2);
+        saveConfig();
+        showToast(`Added ${name} to Sinric Pro`);
+        switchTab('tab-sinric');
+      } catch (e) { log("Error adding device: " + e); }
     }
 
     async function restartSinric() {
@@ -323,81 +744,66 @@
       try {
         const res = await fetch('/cgi-bin/api.cgi?restart_sinric');
         const data = await res.json();
-        log(data.message || "Sinric Pro service restarted.");
+        log(data.message || "Sinric Pro restarted.");
+        showToast("Sinric Pro restarted");
         setTimeout(fetchStatus, 1500);
-      } catch (e) { log("Error restarting Sinric Pro: " + e); }
+      } catch (e) { log("Error: " + e); }
     }
 
-    async function scanBle() {
-      const btn = document.getElementById('btn-scan');
-      const statusText = document.getElementById('scan-status-text');
-      const container = document.getElementById('ble-devices-container');
-      
-      btn.disabled = true;
-      btn.innerText = "⏳ Scanning BLE (5s)...";
-      statusText.innerText = "Actively listening for SwitchBot and BLE advertisements...";
-      log("Initiating BLE device discovery scan...");
-
+    // Wi-Fi Subsystem
+    async function scanWifi() {
+      log("Scanning for nearby 5GHz / 2.4GHz Wi-Fi SSIDs...");
       try {
-        const res = await fetch('/cgi-bin/api.cgi?ble_scan');
+        const res = await fetch('/cgi-bin/api.cgi?wifi_scan');
         const data = await res.json();
-        const devices = data.devices || [];
-        document.getElementById('ble-dev-count').innerText = `${devices.length} found`;
-        statusText.innerText = `Scan completed. Found ${devices.length} devices.`;
-
-        if (devices.length === 0) {
-          container.innerHTML = `<p style="color:var(--text-muted); font-size:13px;">No BLE peripherals detected nearby.</p>`;
-        } else {
-          container.innerHTML = devices.map(d => `
-            <div style="background:#070a13; border:1px solid var(--border); border-radius:8px; padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <div>
-                <span style="font-weight:600; color:var(--text); font-family:monospace;">${d.mac}</span>
-                <span class="badge" style="margin-left:8px; background:rgba(56,189,248,0.15); color:var(--primary); border:1px solid var(--primary);">${d.type}</span>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Name: <b>${d.name || 'Unnamed'}</b> | RSSI: ${d.rssi} dBm</div>
-              </div>
-              <div style="display:flex; gap:6px;">
-                <button class="btn btn-green" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570100')">Press (Bot)</button>
-                <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570101')">Turn ON</button>
-                <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570102')">Turn OFF</button>
-              </div>
+        const container = document.getElementById('wifi-ap-list');
+        const aps = data.networks || [];
+        container.innerHTML = aps.map(ap => `
+          <div class="device-item">
+            <div class="device-info">
+              <span class="device-name">${ap.ssid}</span>
+              <div class="device-meta">Signal: ${ap.signal} dBm • Band: ${ap.freq || '5GHz'}</div>
             </div>
-          `).join('');
-        }
-        log(`BLE scan complete: ${devices.length} peripherals located.`);
-      } catch (err) {
-        log("BLE scan error: " + err);
-        statusText.innerText = "Scan failed";
-      } finally {
-        btn.disabled = false;
-        btn.innerText = "🔍 Scan BLE Devices";
+            <div>
+              ${ap.connected ? '<span class="badge badge-online">Connected</span>' : `<button class="btn btn-outline" style="padding:4px 8px; font-size:12px;" onclick="connectWifi('${ap.ssid}')">Connect</button>`}
+            </div>
+          </div>
+        `).join('');
+        showToast(`Found ${aps.length} Wi-Fi networks`);
+      } catch (e) { log("Wi-Fi scan error: " + e); }
+    }
+
+    function connectWifi(ssid) {
+      const key = prompt(`Enter Wi-Fi password for ${ssid}:`);
+      if (key !== null) {
+        fetch(`/cgi-bin/api.cgi?wifi_connect&ssid=${encodeURIComponent(ssid)}&key=${encodeURIComponent(key)}`)
+          .then(r => r.json())
+          .then(d => {
+            showToast(d.message || "Wi-Fi updated!");
+            log(d.message || "Wi-Fi credentials updated.");
+          });
       }
     }
 
-    async function triggerBot(mac, cmd) {
-      log(`Sending command [${cmd}] to SwitchBot at ${mac}...`);
+    // Logs Subsystem
+    async function loadLogs() {
       try {
-        const res = await fetch(`/cgi-bin/api.cgi?ble_trigger&mac=${mac}&cmd=${cmd}`);
+        const res = await fetch('/cgi-bin/api.cgi?get_logs');
         const data = await res.json();
-        log(data.message || "Command sent!");
-      } catch (err) {
-        log(`Trigger error: ${err}`);
-      }
+        logEl.innerText = (data.logs || []).join('\n');
+      } catch (e) { log("Error fetching logs: " + e); }
     }
 
-    async function initBle() {
-      log("Initializing Qualcomm CSR8811 Bluetooth HCI radio...");
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?ble_init');
-        const data = await res.json();
-        log(data.message || "Bluetooth initialized.");
-        setTimeout(fetchStatus, 1500);
-      } catch (err) {
-        log(`BLE init error: ${err}`);
-      }
+    function triggerWebRestart() {
+      showToast("Restarting uhttpd web daemon...");
+      fetch('/cgi-bin/api.cgi?restart_ble');
     }
 
+    // Initial boot
     fetchStatus();
     loadConfig();
+    loadZigbeeDevices();
+    scanBle();
     setInterval(fetchStatus, 4000);
   </script>
 </body>

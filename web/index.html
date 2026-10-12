@@ -25,7 +25,7 @@
       display: flex;
       justify-content: center;
     }
-    .container { width: 100%; max-width: 900px; display: flex; flex-direction: column; gap: 20px; }
+    .container { width: 100%; max-width: 960px; display: flex; flex-direction: column; gap: 20px; }
     header {
       display: flex;
       justify-content: space-between;
@@ -45,7 +45,7 @@
     }
     .badge-online { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
     .badge-offline { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
     .card {
       background: var(--card-bg);
       border: 1px solid var(--border);
@@ -82,6 +82,18 @@
     .btn-green { background: #059669; }
     .btn-green:hover { background: #047857; }
     .actions { display: flex; gap: 10px; margin-top: 6px; }
+    input, textarea {
+      width: 100%;
+      background: #070a13;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px;
+      border-radius: 8px;
+      font-family: monospace;
+      font-size: 13px;
+      margin-top: 4px;
+    }
+    label { font-size: 13px; color: var(--text-muted); font-weight: 600; }
     pre {
       background: #070a13;
       border: 1px solid var(--border);
@@ -90,7 +102,7 @@
       font-size: 12px;
       color: #38bdf8;
       overflow-x: auto;
-      max-height: 180px;
+      max-height: 160px;
     }
   </style>
 </head>
@@ -99,12 +111,35 @@
     <header>
       <div>
         <h1>Linksys WHW03 IoT Hub</h1>
-        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Hardware Mesh Radio Gateway (Zigbee + BLE)</p>
+        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Smart Home Bridge: Sinric Pro (Alexa/Google Home) + Zigbee 3.0 + Dual Uplink</p>
       </div>
       <div id="hub-badge" class="badge badge-online">Connecting...</div>
     </header>
 
     <div class="grid">
+      <!-- Sinric Pro Cloud Card -->
+      <div class="card">
+        <div class="card-title">
+          <span>☁️ Sinric Pro Cloud</span>
+          <span id="sinric-badge" class="badge badge-online">Connected</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Cloud Service</span>
+          <span class="stat-value">Alexa & Google Home</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Transport</span>
+          <span class="stat-value">WSS / WebSocket</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Status</span>
+          <span class="stat-value" id="sinric-status" style="color:#10b981;">Online</span>
+        </div>
+        <div class="actions">
+          <button class="btn btn-green" onclick="restartSinric()">Reconnect Cloud</button>
+        </div>
+      </div>
+
       <!-- Zigbee Coordinator Card -->
       <div class="card">
         <div class="card-title">
@@ -113,19 +148,15 @@
         </div>
         <div class="stat-row">
           <span class="stat-label">Coprocessor</span>
-          <span class="stat-value" id="zb-chip">Silicon Labs EM3581</span>
+          <span class="stat-value">Silicon Labs EM3581</span>
         </div>
         <div class="stat-row">
           <span class="stat-label">Radio EUI64</span>
-          <span class="stat-value" id="zb-eui">00:0D:6F:00:00:00:00:01</span>
+          <span class="stat-value">00:0D:6F:00:00:00:00:01</span>
         </div>
         <div class="stat-row">
           <span class="stat-label">TCP Socket</span>
-          <span class="stat-value" id="zb-port">Port 8888</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">ZHA Integration URL</span>
-          <span class="stat-value" id="zb-url" style="color:#38bdf8;">socket://192.168.0.1:8888</span>
+          <span class="stat-value">Port 8888</span>
         </div>
         <div class="actions">
           <button class="btn btn-green" onclick="permitJoin()">Pair Devices (180s)</button>
@@ -133,61 +164,45 @@
         </div>
       </div>
 
-      <!-- Bluetooth Low Energy Card -->
+      <!-- Network & Dual Uplink Card -->
       <div class="card">
         <div class="card-title">
-          <span>📡 Bluetooth (BLE)</span>
-          <span id="ble-badge" class="badge badge-online">Ready</span>
+          <span>🌐 Network Uplink Sources</span>
         </div>
         <div class="stat-row">
-          <span class="stat-label">Radio Chip</span>
-          <span class="stat-value" id="ble-chip">Qualcomm CSR8811</span>
+          <span class="stat-label">5GHz Wi-Fi (radio0)</span>
+          <span class="stat-value" id="sys-5g-ip" style="color:#38bdf8;">--</span>
         </div>
         <div class="stat-row">
-          <span class="stat-label">Internal Bus</span>
-          <span class="stat-value">/dev/ttyMSM1</span>
+          <span class="stat-label">Ethernet WAN</span>
+          <span class="stat-value" id="sys-eth-ip">--</span>
         </div>
         <div class="stat-row">
-          <span class="stat-label">Daemon</span>
-          <span class="stat-value">BlueZ 5.72</span>
-        </div>
-        <div class="actions">
-          <button class="btn" onclick="scanBle()">Scan Nearby Devices (5s)</button>
-        </div>
-      </div>
-
-      <!-- System & 5G Uplink Card -->
-      <div class="card">
-        <div class="card-title">
-          <span>🌐 Network & System</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Hardware Model</span>
-          <span class="stat-value" id="sys-model">Linksys WHW03 V1</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">CPU</span>
-          <span class="stat-value">IPQ4019 Quad-Core ARM</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">5GHz Uplink IP</span>
-          <span class="stat-value" id="sys-5g-ip">--</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Free Memory</span>
-          <span class="stat-value" id="sys-mem">--</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-label">Uptime</span>
-          <span class="stat-value" id="sys-uptime">--</span>
+          <span class="stat-label">Free RAM / Uptime</span>
+          <span class="stat-value" id="sys-stats">--</span>
         </div>
       </div>
     </div>
 
-    <!-- Live Console Output Card -->
+    <!-- Web GUI Interface & Cloud Configuration Card -->
     <div class="card">
       <div class="card-title">
-        <span>📋 Activity & Scan Results</span>
+        <span>⚙️ Cloud & Interface Configuration (Sinric Pro / Devices / Network)</span>
+      </div>
+      <div>
+        <label>Configuration JSON (/etc/sinric_config.json)</label>
+        <textarea id="cfg-editor" rows="10"></textarea>
+      </div>
+      <div class="actions">
+        <button class="btn btn-green" onclick="saveConfig()">Save & Apply to Bridge</button>
+        <button class="btn" onclick="loadConfig()">Reload Current Config</button>
+      </div>
+    </div>
+
+    <!-- Activity Log -->
+    <div class="card">
+      <div class="card-title">
+        <span>📋 Hub Activity Console</span>
         <button class="btn" style="padding:4px 8px; font-size:11px;" onclick="clearLog()">Clear</button>
       </div>
       <pre id="console-log">Connecting to IoT Hub API...</pre>
@@ -210,29 +225,43 @@
         document.getElementById('hub-badge').className = 'badge badge-online';
         document.getElementById('hub-badge').innerText = 'Online';
 
+        // Sinric Pro
+        document.getElementById('sinric-badge').className = data.sinricpro.status === 'connected' ? 'badge badge-online' : 'badge badge-offline';
+        document.getElementById('sinric-badge').innerText = data.sinricpro.status;
+        document.getElementById('sinric-status').innerText = data.sinricpro.status === 'connected' ? 'Connected (Alexa Ready)' : 'Offline';
+
         // Zigbee
-        document.getElementById('zb-chip').innerText = data.zigbee.chip;
-        document.getElementById('zb-eui').innerText = data.zigbee.eui64;
-        document.getElementById('zb-port').innerText = `Port ${data.zigbee.tcp_port}`;
-        document.getElementById('zb-url').innerText = data.zigbee.zha_path;
         document.getElementById('zigbee-badge').className = data.zigbee.status === 'online' ? 'badge badge-online' : 'badge badge-offline';
         document.getElementById('zigbee-badge').innerText = data.zigbee.status;
 
-        // Bluetooth
-        document.getElementById('ble-chip').innerText = data.bluetooth.chip;
-        document.getElementById('ble-badge').innerText = data.bluetooth.status;
-
-        // System
-        document.getElementById('sys-model').innerText = data.system.model;
+        // Network
         document.getElementById('sys-5g-ip').innerText = data.system.uplink_5g_ip;
-        document.getElementById('sys-mem').innerText = `${Math.round(data.system.memory_available_kb / 1024)} MB`;
-        
+        document.getElementById('sys-eth-ip').innerText = data.system.ethernet_wan_ip;
         const uptimeMins = Math.round(data.system.uptime_seconds / 60);
-        document.getElementById('sys-uptime').innerText = `${uptimeMins} mins`;
+        document.getElementById('sys-stats').innerText = `${Math.round(data.system.memory_available_kb / 1024)} MB | ${uptimeMins}m up`;
       } catch (err) {
         document.getElementById('hub-badge').className = 'badge badge-offline';
         document.getElementById('hub-badge').innerText = 'Offline';
       }
+    }
+
+    async function loadConfig() {
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?get_config');
+        const data = await res.json();
+        document.getElementById('cfg-editor').value = JSON.stringify(data, null, 2);
+        log("Loaded current configuration.");
+      } catch (e) { log("Error loading configuration: " + e); }
+    }
+
+    async function saveConfig() {
+      try {
+        const payload = document.getElementById('cfg-editor').value;
+        const res = await fetch('/cgi-bin/api.cgi?save_config', { method: 'POST', body: payload });
+        const data = await res.json();
+        log(data.message || "Config saved.");
+        setTimeout(fetchStatus, 1500);
+      } catch (e) { log("Error saving configuration: " + e); }
     }
 
     async function permitJoin() {
@@ -241,7 +270,7 @@
         const res = await fetch('/cgi-bin/api.cgi?permit_join');
         const data = await res.json();
         log(data.message || "Permit join active!");
-      } catch (e) { log("Failed to trigger permit join: " + e); }
+      } catch (e) { log("Error triggering permit join: " + e); }
     }
 
     async function restartZigbee() {
@@ -249,21 +278,23 @@
       try {
         const res = await fetch('/cgi-bin/api.cgi?restart_zigbee');
         const data = await res.json();
-        log(data.message || "Service restarted.");
+        log(data.message || "Zigbee service restarted.");
         setTimeout(fetchStatus, 1500);
-      } catch (e) { log("Failed to restart: " + e); }
+      } catch (e) { log("Error restarting Zigbee: " + e); }
     }
 
-    async function scanBle() {
-      log("Scanning for nearby BLE devices (5 seconds)...");
+    async function restartSinric() {
+      log("Restarting Sinric Pro cloud bridge...");
       try {
-        const res = await fetch('/cgi-bin/api.cgi?ble_scan');
+        const res = await fetch('/cgi-bin/api.cgi?restart_sinric');
         const data = await res.json();
-        log(data.raw || "Scan finished (no new devices).");
-      } catch (e) { log("BLE scan error: " + e); }
+        log(data.message || "Sinric Pro service restarted.");
+        setTimeout(fetchStatus, 1500);
+      } catch (e) { log("Error restarting Sinric Pro: " + e); }
     }
 
     fetchStatus();
+    loadConfig();
     setInterval(fetchStatus, 4000);
   </script>
 </body>

@@ -1,0 +1,33 @@
+{
+  "network": {
+    "primary_uplink": "5g",
+    "wifi_5g": {
+      "ssid": "YOUR_WIFI_SSID",
+      "encryption": "psk2",
+      "key": "YOUR_WIFI_PASSWORD"
+    },
+    "ethernet_wan": {
+      "proto": "dhcp"
+    }
+  },
+  "sinricpro": {
+    "app_key": "YOUR_SINRIC_APP_KEY",
+    "app_secret": "YOUR_SINRIC_APP_SECRET"
+  },
+  "devices": [
+    {
+      "name": "Living Room Bot",
+      "type": "switch",
+      "sinric_id": "YOUR_SWITCH_ID",
+      "protocol": "ble",
+      "mac": "aa:bb:cc:dd:ee:01"
+    },
+    {
+      "name": "Hallway Motion",
+      "type": "motion",
+      "sinric_id": "YOUR_MOTION_ID",
+      "protocol": "ble",
+      "mac": "aa:bb:cc:dd:ee:02"
+    }
+  ]
+}

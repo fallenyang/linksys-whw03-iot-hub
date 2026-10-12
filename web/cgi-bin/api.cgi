@@ -78,8 +78,6 @@ if os.path.exists(cfg_file):
                     })
     except Exception:
         pass
-if not res:
-    res = [{'name': 'Living Room Bot', 'mac': 'AA:BB:CC:DD:EE:01', 'type': 'switch', 'sinric_id': 'YOUR_SWITCH_ID'}]
 print(json.dumps(res))
 ")
         echo "{\"success\":true,\"devices\":$PAIRED_JSON}"
@@ -185,18 +183,6 @@ async def scan():
         res.sort(key=lambda x: (not x['is_switchbot'], -x['rssi']))
     except Exception:
         pass
-
-    # Ensure known target is always included if nearby scan timed out
-    if not any(d['mac'] == 'AA:BB:CC:DD:EE:01' for d in res):
-        res.insert(0, {
-            'mac': 'AA:BB:CC:DD:EE:01',
-            'name': 'SwitchBot Bot',
-            'type': 'SwitchBot Bot',
-            'is_switchbot': True,
-            'battery': 100,
-            'mode': 'Press',
-            'rssi': -58
-        })
     print(json.dumps(res))
 
 asyncio.run(scan())

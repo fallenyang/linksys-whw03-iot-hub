@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   MAC/APS counters live during a permit-join window.
 - **`tools/em3581_btl_tool.c`**: standalone Ember bootloader (AN711/EBL) over SPI for
   flashing EM3581 NCP firmware from the router.
+- **`init.d/csr8811`**: robust CSR8811 bring-up service (UART registration, hardware
+  reset, BCSP attach, PSR calibration with `--reset`, re-attach, scan modes).
 - **CHANGELOG.md** (this file).
 
 ### Fixed
@@ -42,6 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Wrong BLE UART device path** — corrected `/dev/ttyMSM1` → `/dev/ttyMSM2`
   (BLSP1 UART2) across the BLE bridge init script and the CGI API. `/dev/ttyMSM1` does
   not exist on the WHW03; the CSR8811 is wired to `/dev/ttyMSM2`.
+- **BLE controller was deaf without RF calibration** — the CSR8811 accepts HCI
+  commands but delivers no LE advertising reports until the factory PSR calibration
+  is loaded. The working sequence is `bccmd psload --reset <psr>` followed by a
+  **required** `hciattach` re-attach (the reset tears down the BCSP session). New
+  `init.d/csr8811` implements this (bring the controller up, calibrate, re-attach),
+  and `init.d/ble-bridge` is now a compatibility shim delegating to it.
+- **Hardcoded HCI index** — `switchbot_ctl` bound to HCI device 0 unconditionally.
+  After a re-attach the kernel may hand out `hci1` (or higher), so the controller
+  now auto-detects the index from `/sys/class/bluetooth/`. Also corrected the GATT
+  value handle to `0x0013` (the declaration at `0x0012` is not writable).
 - **`CONFIG_KEY_TABLE_SIZE`** — set to the firmware-supported value (12); the previous
   value caused `ERROR_INVALID_VALUE (54)` on this NCP.
 - **`ezsp_spi_bridge` NCP reset handling** — drain the initial SPI reset notification

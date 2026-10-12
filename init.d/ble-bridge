@@ -1,29 +1,33 @@
 #!/bin/sh /etc/rc.common
-# Procd service to initialize Qualcomm CSR8811 Bluetooth on Linksys WHW03
+# Compatibility shim.
+#
+# Bluetooth bring-up for the onboard Qualcomm CSR8811 now lives in
+# /etc/init.d/csr8811, which handles the RF calibration (PSR) load and the
+# required hciattach re-attach. This shim keeps the historical `ble-bridge`
+# name working by delegating to it.
+#
+# Enable exactly ONE of csr8811 / ble-bridge to avoid two services racing to
+# attach the same UART.
 
 START=80
 STOP=10
 
-USE_PROCD=1
+USE_PROCD=0
 
 start_service() {
-    # If hci0 is not up, attach CSR8811 UART on /dev/ttyMSM2
-    if ! hciconfig hci0 2>/dev/null | grep -q "UP"; then
-        if [ -c /dev/ttyMSM2 ]; then
-            logger -t ble-bridge "Attaching Qualcomm CSR8811 on /dev/ttyMSM2"
-            hciattach -s 115200 /dev/ttyMSM2 bcsp 115200 >/dev/null 2>&1 || \
-            btattach -B /dev/ttyMSM2 -P bcsp -S 115200 >/dev/null 2>&1 || true
-            sleep 1
-        fi
-        hciconfig hci0 up >/dev/null 2>&1 || true
-    fi
-
-    # Ensure bluez daemon is active
-    if [ -x /etc/init.d/bluez-daemon ]; then
-        /etc/init.d/bluez-daemon start >/dev/null 2>&1 || true
-    fi
+	if [ -x /etc/init.d/csr8811 ]; then
+		/etc/init.d/csr8811 start
+	else
+		logger -t ble-bridge "csr8811 service not found; cannot bring up BLE"
+		return 1
+	fi
 }
 
 stop_service() {
-    hciconfig hci0 down >/dev/null 2>&1 || true
+	if [ -x /etc/init.d/csr8811 ]; then
+		/etc/init.d/csr8811 stop
+	fi
 }
+
+start() { start_service; }
+stop() { stop_service; }

@@ -49,9 +49,21 @@ Bringing up the onboard Qualcomm CSR8811 Bluetooth controller on modern OpenWrt 
   ```
 - **Radio Calibration:** To enable full Bluetooth 4.2 capabilities and link budgets, the factory calibration profile is loaded using Linksys factory parameters via `bccmd`:
   ```sh
-  /usr/bin/bccmd psload -r /etc/psr_v1/pb-234-csr8x11-rev2.FCC.psr
+  /usr/bin/bccmd -t HCI -d hci<idx> -b 115200 psload --reset /etc/psr_v1/pb-234-csr8x11-rev2.FCC.psr
   ```
-  Resulting state: **HCI Version 4.2 (0x8), LMP Version 4.2 (Subversion 0x2918)** on interface `hci0`.
+  Resulting state: **HCI Version 4.2 (0x8), LMP Version 4.2 (Subversion 0x2918)**.
+
+  > ⚠️ **Two hard-won details.** Without the calibration load the controller accepts
+  > HCI commands but **delivers no LE advertising reports — it is effectively deaf**
+  > (a scan finds zero devices). Also, `psload --reset` resets the controller and
+  > tears down the BCSP session, so **`hciattach` must be re-attached afterwards**.
+  > The complete, working bring-up (calibrate → re-attach → `hciconfig up`) is
+  > implemented in `init.d/csr8811`; `init.d/ble-bridge` delegates to it.
+
+- **HCI device index is not always 0.** After a re-attach the kernel may register the
+  controller as `hci1` (or higher). Consumers must resolve the index dynamically
+  (e.g. from `/sys/class/bluetooth/`) rather than assuming `hci0` — see
+  `tools/switchbot_ctl.py`.
 
 ---
 
@@ -242,7 +254,7 @@ linksys-iot-hub/
 │   ├── switchbot_ctl.py       #   Raw HCI SwitchBot driver
 │   ├── permit_probe.py        #   EZSP permit-join / transient-key probe
 │   └── em3581_btl_tool.c      #   Ember standalone bootloader (AN711/EBL)
-├── init.d/                    # procd service scripts (ezsp-bridge, ble-bridge, sinric-bridge)
+├── init.d/                    # procd service scripts (ezsp-bridge, csr8811 BLE, sinric-bridge)
 ├── web/                       # Web GUI (index.html) + JSON CGI API (cgi-bin/api.cgi)
 ├── sinric_bridge/             # Sinric Pro cloud bridge + config template
 └── .github/workflows/         # CI: cross-compile bridge + assemble firmware image

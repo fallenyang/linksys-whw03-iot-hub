@@ -1,0 +1,110 @@
+#!/bin/sh /etc/rc.common
+# Velop WHW03 native CSR8811 Bluetooth Low Energy controller service.
+#
+# Brings up the onboard Qualcomm CSR8811 (BLSP1 UART2, /dev/ttyMSM2) as a
+# working Linux HCI controller. Two things are essential and easy to miss:
+#
+#   1. The RF calibration (PSR) blob must be loaded with `bccmd psload --reset`.
+#      Without it the controller accepts HCI commands but never delivers LE
+#      advertising reports -- it is effectively deaf.
+#   2. `psload --reset` resets the controller and tears down the BCSP session,
+#      so hciattach MUST be re-attached afterwards.
+#
+# The HCI device index is not assumed to be 0: the kernel may hand out hci1
+# (or higher) after a re-attach, so this service (and consumers such as
+# tools/switchbot_ctl.py) resolve the index dynamically.
+#
+# The service is idempotent and safe to run at runtime: the msm_serial
+# unbind/bind workaround only runs when /dev/ttyMSM2 is missing.
+
+START=60
+STOP=10
+
+PSR_FILE="/etc/psr_v1/pb-234-csr8x11-rev2.FCC.psr"
+
+hci_index() {
+	ls /sys/class/bluetooth/ 2>/dev/null | head -n1 | sed 's/^hci//'
+}
+
+wait_for_tty() {
+	n=0
+	while [ $n -lt 15 ]; do
+		[ -c /dev/ttyMSM2 ] && return 0
+		sleep 1
+		n=$((n + 1))
+	done
+	return 1
+}
+
+wait_for_hci() {
+	n=0
+	while [ $n -lt 15 ]; do
+		[ -n "$(hci_index)" ] && return 0
+		sleep 1
+		n=$((n + 1))
+	done
+	return 1
+}
+
+attach() {
+	killall -9 hciattach btattach 2>/dev/null
+	/usr/bin/hciattach /dev/ttyMSM2 bcsp 115200 noflow
+}
+
+start() {
+	echo "[csr8811] Initializing native CSR8811 Bluetooth controller..."
+
+	# Only re-register the UART if it is missing. An unbind/bind cycle while
+	# the port is healthy can leave it unbound on this platform.
+	if [ ! -c /dev/ttyMSM2 ]; then
+		echo -n '78b0000.serial' > /sys/bus/platform/drivers/msm_serial/unbind 2>/dev/null
+		sleep 1
+		echo -n '78b0000.serial' > /sys/bus/platform/drivers/msm_serial/bind 2>/dev/null
+		wait_for_tty || {
+			echo "[csr8811] Error: /dev/ttyMSM2 did not appear"
+			return 1
+		}
+	fi
+
+	# Hardware reset (SoC GPIO 60 -> gpiochip512 line 572).
+	echo 572 > /sys/class/gpio/export 2>/dev/null
+	echo out > /sys/class/gpio/gpio572/direction 2>/dev/null
+	echo 0 > /sys/class/gpio/gpio572/value 2>/dev/null
+	sleep 1
+	echo 1 > /sys/class/gpio/gpio572/value 2>/dev/null
+	sleep 1
+
+	# First attach, then wait until the HCI controller is registered and
+	# brought up before touching it with bccmd (bccmd reports "Device not
+	# available" if the controller is not yet up).
+	attach
+	wait_for_hci || {
+		echo "[csr8811] Error: HCI controller did not register after attach"
+		return 1
+	}
+
+	# Load factory RF calibration; the reset requires a re-attach afterwards.
+	if [ -f "$PSR_FILE" ]; then
+		IDX=$(hci_index)
+		hciconfig "hci$IDX" up 2>/dev/null
+		sleep 1
+		/usr/bin/bccmd -t HCI -d "hci$IDX" -b 115200 psload --reset "$PSR_FILE"
+		attach
+		wait_for_hci || {
+			echo "[csr8811] Error: HCI controller did not re-register after calibration"
+			return 1
+		}
+	fi
+
+	IDX=$(hci_index)
+	hciconfig "hci$IDX" up 2>/dev/null
+	hciconfig "hci$IDX" pscan iscan 2>/dev/null
+	echo "[csr8811] hci$IDX is UP and calibrated."
+}
+
+stop() {
+	IDX=$(hci_index)
+	[ -n "$IDX" ] && hciconfig "hci$IDX" down 2>/dev/null
+	killall -9 hciattach btattach 2>/dev/null
+	echo 0 > /sys/class/gpio/gpio572/value 2>/dev/null
+}

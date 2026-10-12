@@ -48,24 +48,45 @@ jobs:
 
       - name: Prepare Custom Rootfs Overlay
         run: |
-          mkdir -p files/usr/sbin files/etc/init.d files/root/ncp-fw
+          mkdir -p files/usr/sbin files/etc/init.d files/etc/uci-defaults files/root/ncp-fw files/www/cgi-bin
           chmod +x files/usr/sbin/ezsp_spi_bridge
+          cp tools/ezsp-spi-flash files/usr/sbin/
+          chmod +x files/usr/sbin/ezsp-spi-flash
+
           cp init.d/ezsp-bridge files/etc/init.d/
           chmod +x files/etc/init.d/ezsp-bridge
+          cp init.d/sinric-bridge files/etc/init.d/
+          chmod +x files/etc/init.d/sinric-bridge
+
+          cp sinric_bridge/sinric_hub.py files/root/
+          [ -f firmware/NCP_SPI_EM3581_678.ebl ] && cp firmware/NCP_SPI_EM3581_678.ebl files/root/ncp-fw/ || true
+
+          cp web/index.html files/www/
+          cp web/cgi-bin/api.cgi files/www/cgi-bin/
+          chmod +x files/www/cgi-bin/api.cgi
+
+          cat << 'EOF' > files/etc/uci-defaults/99-iot-hub
+          #!/bin/sh
+          /etc/init.d/ezsp-bridge enable
+          /etc/init.d/sinric-bridge enable
+          /etc/init.d/uhttpd enable
+          exit 0
+          EOF
+          chmod +x files/etc/uci-defaults/99-iot-hub
 
       - name: Download OpenWrt ImageBuilder for IPQ40xx
         run: |
-          IB_URL="https://downloads.openwrt.org/releases/24.10.0/targets/ipq40xx/generic/openwrt-imagebuilder-24.10.0-ipq40xx-generic.Linux-x86_64.tar.zst"
-          curl -sSL "$IB_URL" -o ib.tar.zst || curl -sSL "https://downloads.immortalwrt.org/releases/24.10.5/targets/ipq40xx/generic/immortalwrt-imagebuilder-24.10.5-ipq40xx-generic.Linux-x86_64.tar.zst" -o ib.tar.zst
+          IB_URL="https://downloads.openwrt.org/releases/25.12.5/targets/ipq40xx/generic/openwrt-imagebuilder-25.12.5-ipq40xx-generic.Linux-x86_64.tar.zst"
+          curl -sSL "$IB_URL" -o ib.tar.zst
           sudo apt-get update && sudo apt-get install -y zstd
           tar --zstd -xf ib.tar.zst
-          mv openwrt-imagebuilder-* ib-dir 2>/dev/null || mv immortalwrt-imagebuilder-* ib-dir
+          mv openwrt-imagebuilder-* ib-dir
 
       - name: Build Tailored WHW03 Firmware
         run: |
           cd ib-dir
           make image PROFILE="linksys_whw03" \
-            PACKAGES="bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spidev python3 python3-pip -wpad-basic-mbedtls -dnsmasq" \
+            PACKAGES="uhttpd bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev python3 python3-pip python3-websockets -dnsmasq" \
             FILES="../files"
 
       - name: Archive Assembled Firmware

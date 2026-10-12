@@ -19,6 +19,7 @@ bin/
 ib-dir/
 *.tar.*
 *.ebl
+*.bin
 
 # Operating System & IDEs
 .DS_Store

@@ -1,22 +1,16 @@
 #!/usr/bin/env python3
 """
-SwitchBot Bot BLE Controller
-Robust GATT controller for SwitchBot Bot (WoHand) using Bleak with D-Bus fallback.
-Controls Press, Turn ON, and Turn OFF with real-time response packet validation.
+SwitchBot Bot Controller for Linksys Velop WHW03
+Direct HCI socket controller utilizing onboard Qualcomm CSR8811 Bluetooth radio.
+Supports Press, Turn ON, and Turn OFF.
 """
 
 import sys
+import os
+import socket
+import struct
 import argparse
-import asyncio
-import logging
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-logger = logging.getLogger("SwitchBotCtl")
-
-# SwitchBot GATT Constants
-SERVICE_UUID = "cba20d00-224d-11e6-9fb8-0002a5d5c51b"
-CHAR_WRITE_UUID = "cba20002-224d-11e6-9fb8-0002a5d5c51b"  # Handle 0x0012
-CHAR_NOTIFY_UUID = "cba20003-224d-11e6-9fb8-0002a5d5c51b" # Handle 0x000f
+import time
 
 COMMANDS = {
     "press": bytes([0x57, 0x01, 0x00]),
@@ -24,66 +18,114 @@ COMMANDS = {
     "off": bytes([0x57, 0x01, 0x02]),
 }
 
-async def execute_command(mac: str, cmd_bytes: bytes, timeout: float = 10.0) -> bool:
+def control_bot(mac: str, action: str = "press", raw_payload: bytes = None) -> bool:
+    cmd = raw_payload if raw_payload else COMMANDS.get(action, COMMANDS["press"])
+    mac = mac.strip().upper()
+    mac_rev = bytes([int(x, 16) for x in reversed(mac.split(':'))])
+
+    sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
     try:
-        from bleak import BleakClient
-    except ImportError:
-        logger.error("Bleak library is not installed.")
+        sock.bind((0,))
+    except Exception as e:
+        print(f'{{"success": false, "error": "Failed to bind to hci0: {e}"}}')
         return False
 
-    success = False
-    result_code = None
+    fb = struct.pack('<IIIHxx', 0xffffffff, 0xffffffff, 0xffffffff, 0)
+    sock.setsockopt(0, 2, fb)
 
-    def on_notification(sender, data: bytearray):
-        nonlocal success, result_code
-        hex_data = data.hex()
-        logger.info(f"Notification from Bot: {hex_data}")
-        # Responses: 01ff00 (Press OK), 05ff00 (ON OK), 03ff00 (OFF OK)
-        if len(data) >= 3 and data[1] == 0xFF:
-            success = True
-            result_code = hex_data
+    # 1. Listen for target device's advertisement
+    scan_param = struct.pack('<BHHBB', 0x01, 0x0012, 0x0012, 0x00, 0x00)
+    sock.send(bytes([0x01]) + struct.pack('<HB', 0x200b, len(scan_param)) + scan_param)
+    time.sleep(0.02)
+    sock.send(bytes([0x01]) + struct.pack('<HBBB', 0x200c, 2, 1, 0))
 
-    logger.info(f"Connecting to SwitchBot Bot ({mac})...")
-    try:
-        async with BleakClient(mac, timeout=timeout) as client:
-            if not client.is_connected:
-                logger.error("Failed to establish BLE connection.")
-                return False
+    adv_addr_type = None
+    sock.settimeout(12.0)
+    t0 = time.time()
+    while time.time() - t0 < 12.0:
+        try:
+            pkt = sock.recv(1024)
+            if not pkt or pkt[0] != 0x04: continue
+            if pkt[1] == 0x3e and len(pkt) > 4 and pkt[3] == 0x02:
+                num = pkt[4]
+                idx = 5
+                for _ in range(num):
+                    if idx + 8 > len(pkt): break
+                    addr_type = pkt[idx+1]
+                    addr_bytes = pkt[idx+2:idx+8]
+                    seen_mac = ':'.join('%02X' % b for b in reversed(addr_bytes))
+                    idx += 8
+                    dlen = pkt[idx]
+                    idx += 1 + dlen + 1
+                    if seen_mac == mac:
+                        adv_addr_type = addr_type
+                        break
+            if adv_addr_type is not None:
+                break
+        except socket.timeout:
+            break
 
-            logger.info("Connected! Enabling notifications on 0x000f...")
-            try:
-                await client.start_notify(CHAR_NOTIFY_UUID, on_notification)
-            except Exception as e:
-                logger.warning(f"Could not subscribe to notifications: {e}")
+    # Stop scan
+    sock.send(bytes([0x01]) + struct.pack('<HBBB', 0x200c, 2, 0, 0))
+    time.sleep(0.02)
 
-            logger.info(f"Writing payload to characteristic 0x0012: {cmd_bytes.hex()}...")
-            await client.write_gatt_char(CHAR_WRITE_UUID, cmd_bytes, response=True)
-            logger.info("Write acknowledged! Awaiting action response...")
-            await asyncio.sleep(2.0)
-            return True
-    except Exception as e:
-        logger.error(f"Error communicating with SwitchBot ({mac}): {e}")
+    if adv_addr_type is None:
+        sock.close()
+        print(f'{{"success": false, "error": "SwitchBot {mac} did not advertise within 12s"}}')
+        return False
+
+    # 2. Connect directly to Bot
+    params = struct.pack('<HHBB6sBHHHHHH',
+        0x0012, 0x0012, 0x00, adv_addr_type, mac_rev, 0x00,
+        0x0018, 0x0028, 0x0000, 0x00c8, 0x0000, 0x0000
+    )
+    sock.send(bytes([0x01, 0x0d, 0x20, len(params)]) + params)
+
+    sock.settimeout(4.0)
+    t0 = time.time()
+    connected_handle = None
+    while time.time() - t0 < 4.0:
+        try:
+            pkt = sock.recv(1024)
+            if not pkt or pkt[0] != 0x04: continue
+            if pkt[1] == 0x3e and len(pkt) > 4 and pkt[3] == 0x01:
+                status = pkt[4]
+                handle = struct.unpack('<H', pkt[5:7])[0]
+                if status == 0:
+                    connected_handle = handle
+                    break
+        except socket.timeout:
+            break
+
+    if connected_handle is not None:
+        # 3. Deliver ATT Write Command to handle 0x0016
+        att_pdu = bytes([0x52, 0x16, 0x00]) + cmd
+        l2cap_pkt = struct.pack('<HH', len(att_pdu), 0x0004) + att_pdu
+        acl_pkt = bytes([0x02]) + struct.pack('<HH', connected_handle | (0x00 << 12), len(l2cap_pkt)) + l2cap_pkt
+        sock.send(acl_pkt)
+        time.sleep(2.0)
+
+        # 4. Graceful disconnect
+        sock.send(bytes([0x01, 0x06, 0x04, 0x03]) + struct.pack('<HB', connected_handle, 0x13))
+        sock.close()
+        print(f'{{"success": true, "mac": "{mac}", "action": "{action}", "message": "SwitchBot Bot {action.upper()} executed successfully"}}')
+        return True
+    else:
+        sock.send(bytes([0x01, 0x0e, 0x20, 0x00]))
+        sock.close()
+        print(f'{{"success": false, "error": "Connection to {mac} timed out"}}')
         return False
 
 def main():
-    parser = argparse.ArgumentParser(description="SwitchBot Bot BLE Controller")
-    parser.add_argument("--mac", required=True, help="SwitchBot MAC address (e.g. AA:BB:CC:DD:EE:01)")
-    parser.add_argument("--action", choices=["press", "on", "off"], default="press", help="Action to execute")
-    parser.add_argument("--raw", help="Raw hex payload (e.g. 570100)")
+    parser = argparse.ArgumentParser(description="SwitchBot Bot Controller")
+    parser.add_argument("--mac", required=True, help="SwitchBot MAC address")
+    parser.add_argument("--action", choices=["press", "on", "off"], default="press")
+    parser.add_argument("--raw", help="Raw hex payload")
     args = parser.parse_args()
 
-    if args.raw:
-        cmd_bytes = bytes.fromhex(args.raw)
-    else:
-        cmd_bytes = COMMANDS[args.action]
-
-    ok = asyncio.run(execute_command(args.mac, cmd_bytes))
-    if ok:
-        print(f'{{"success": true, "mac": "{args.mac}", "action": "{args.action}"}}')
-        sys.exit(0)
-    else:
-        print(f'{{"success": false, "error": "Failed to control SwitchBot at {args.mac}"}}')
-        sys.exit(1)
+    raw_payload = bytes.fromhex(args.raw) if args.raw else None
+    ok = control_bot(args.mac, args.action, raw_payload)
+    sys.exit(0 if ok else 1)
 
 if __name__ == "__main__":
     main()

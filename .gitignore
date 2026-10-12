@@ -1,0 +1,29 @@
+# Environment & Secrets
+.env
+.env.*
+*.env
+secrets.h
+*.key
+*.pem
+*.crt
+id_rsa
+*.token
+
+# Local build artifacts & toolchains
+build/
+*.o
+*.obj
+*.so
+*.a
+bin/
+ib-dir/
+*.tar.*
+*.ebl
+
+# Operating System & IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~

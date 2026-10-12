@@ -331,9 +331,18 @@ print(json.dumps(aps))
         [ -z "$IP_5G" ] && IP_5G=$(ip -4 addr show wwan 2>/dev/null | grep -o 'inet [0-9.]*' | awk '{print $2}')
         [ -z "$IP_5G" ] && IP_5G="Disconnected"
 
-        # Current Wi-Fi uplink SSID (from UCI, falling back to iwinfo)
-        SSID_5G=$(uci -q get wireless.@wifi-iface[0].ssid 2>/dev/null)
-        [ -z "$SSID_5G" ] && SSID_5G=$(iwinfo phy0-sta0 info 2>/dev/null | awk -F'"' '/ESSID/{print $2}')
+        # Current Wi-Fi *uplink* SSID: the live client interface is authoritative,
+        # then fall back to the UCI station section (the AP sections are not the uplink).
+        SSID_5G=$(iwinfo phy0-sta0 info 2>/dev/null | sed -n 's/.*ESSID: "\(.*\)"/\1/p')
+        [ -z "$SSID_5G" ] && SSID_5G=$(iwinfo wwan info 2>/dev/null | sed -n 's/.*ESSID: "\(.*\)"/\1/p')
+        if [ -z "$SSID_5G" ]; then
+            for s in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([A-Za-z0-9_]*\)=wifi-iface$/\1/p'); do
+                if [ "$(uci -q get wireless.$s.mode)" = "sta" ]; then
+                    SSID_5G=$(uci -q get wireless.$s.ssid)
+                    break
+                fi
+            done
+        fi
         [ -z "$SSID_5G" ] && SSID_5G="—"
 
         # Ethernet WAN Status

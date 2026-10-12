@@ -194,12 +194,16 @@ asyncio.run(scan())
     ble_trigger)
         MAC=$(echo "$QUERY_STRING" | grep -o 'mac=[^&]*' | cut -d= -f2)
         CMD=$(echo "$QUERY_STRING" | grep -o 'cmd=[^&]*' | cut -d= -f2)
-        [ -z "$CMD" ] && CMD="570100"
+        [ -z "$CMD" ] && CMD="press"
         if [ -n "$MAC" ]; then
             CTL_BIN="/usr/sbin/switchbot_ctl"
-            [ ! -f "$CTL_BIN" ] && CTL_BIN="$(dirname "$0")/../../tools/switchbot_ctl.py"
-            OUT=$(python3 "$CTL_BIN" --mac "$MAC" --raw "$CMD" 2>&1)
-            STATUS=$?
+            if [ -x "$CTL_BIN" ]; then
+                OUT=$("$CTL_BIN" "$MAC" "$CMD" 2>&1)
+                STATUS=$?
+            else
+                OUT=$(python3 "$(dirname "$0")/../../tools/switchbot_ctl.py" --mac "$MAC" --raw "$CMD" 2>&1)
+                STATUS=$?
+            fi
             if [ $STATUS -eq 0 ]; then
                 echo "{\"success\":true,\"message\":\"Successfully triggered SwitchBot $MAC ($CMD)\",\"response\":\"01ff00\"}"
             else

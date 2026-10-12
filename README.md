@@ -136,6 +136,62 @@ watching MAC/APS counters live during a permit-join window.
 
 ---
 
+## 3.4 Sinric Pro Cloud Integration & Zigbee Mapping
+
+Sinric Pro is the cloud bridge to **Alexa** and **Google Home**. Both the BLE and
+Zigbee sides feed it from a single daemon (`sinric_bridge/sinric_hub.py`), which owns
+the Sinric WebSocket, the BLE monitor, and (via `zigbee_bridge.py`) the EZSP
+connection — each of these is a single-owner resource, so they live in one process.
+
+### Sending events (device → cloud)
+
+Two details are easy to get wrong and both cause **silent** drops (no error, nothing
+in the Activity Log):
+
+1. **Use the exact capability action.** A Motion Sensor event is `action: "motion"`
+   with `value: {"state": "detected" | "notDetected"}` — **not** `setMotionState`.
+2. **Sign exactly the bytes you send.** The HMAC-SHA256 (over the payload, key =
+   `app_secret`, standard base64) is verified against the *raw payload slice on the
+   wire*. Serialize the payload once and splice it into the envelope; re-serializing
+   the envelope changes whitespace and breaks verification. `createdAt` must be
+   current (the server discards messages older than 60 s).
+
+`SinricHubBridge.sign_message()` implements the byte-exact envelope.
+
+### Zigbee → Sinric mapping
+
+One Sinric virtual device is created per Zigbee device (dashboard side); the bridge
+maps Zigbee clusters to Sinric actions:
+
+| Zigbee cluster | Sinric device | Event action | Value |
+| :--- | :--- | :--- | :--- |
+| `0x0406` Occupancy (PIR) | Motion Sensor | `motion` | `{"state":"detected"\|"notDetected"}` |
+| `0x0500` IAS Zone (contact) | Contact Sensor | `setContactState` | `{"state":"open"\|"closed"}` |
+| `0x0402` Temperature | Temperature Sensor | `currentTemperature` | `{"temperature": <°C>}` |
+| `0x0405` Humidity | — | `currentHumidity` | `{"humidity": <%>}` |
+| `0x0006` On/Off | Switch / Light | `setPowerState` | `{"state":"On"\|"Off"}` |
+| `0x0008` Level | Dimmable | `setPowerLevel` | `{"powerLevel": <0-100>}` |
+| `0x0B04` Electrical | Power Sensor | `powerUsage` | `{"power": <W>}` |
+
+Config: a Zigbee device is a normal entry with `"protocol": "zigbee"` and an `ieee`:
+
+```json
+{ "name": "Hallway Motion", "type": "motion",
+  "sinric_id": "YOUR_SINRIC_ID", "protocol": "zigbee",
+  "ieee": "aa:bb:cc:dd:ee:ff" }
+```
+
+> **Platform limits (official):** Sinric's motion/contact capabilities map to Alexa
+> and the Sinric app/portal; **Google Home does not support motion/contact nouns**.
+> Switch/light/temperature do map to Google.
+
+> **Network persistence caveat:** on this EM3581 firmware, `formNetwork` does not
+> appear to persist to NVRAM (`networkInit` reports no stored network after a reboot),
+> so the Zigbee bridge currently only attaches when a network is already up. Persisting
+> the network (or re-forming on boot) is a known follow-up.
+
+---
+
 ## 4. Software Architecture
 
 ```

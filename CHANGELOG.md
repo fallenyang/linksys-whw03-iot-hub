@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flashing EM3581 NCP firmware from the router.
 - **`init.d/csr8811`**: robust CSR8811 bring-up service (UART registration, hardware
   reset, BCSP attach, PSR calibration with `--reset`, re-attach, scan modes).
+- **`sinric_bridge/zigbee_bridge.py`**: Zigbee → Sinric Pro bridge. Owns the
+  single-client EZSP connection in-process (alongside the Sinric WebSocket and the
+  BLE monitor), resumes the NVRAM network, decodes ZCL reports, and maps Zigbee
+  clusters to Sinric device events (motion, contact, temperature, humidity, on/off,
+  level, power) with per-device de-duplication.
 - **CHANGELOG.md** (this file).
 
 ### Fixed
@@ -54,6 +59,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   After a re-attach the kernel may hand out `hci1` (or higher), so the controller
   now auto-detects the index from `/sys/class/bluetooth/`. Also corrected the GATT
   value handle to `0x0013` (the declaration at `0x0012` is not writable).
+- **Sinric Pro events were silently dropped** (why motion never reached the activity
+  log). Two independent defects:
+  1. Wrong action name — the Motion Sensor action is the literal **`motion`**, not
+     `setMotionState` (which does not exist in the Sinric protocol).
+  2. Signature/bytes mismatch — the HMAC was computed over compact JSON
+     (`separators=(",", ":")`) but the envelope was re-serialized with
+     `json.dumps(msg)`, whose whitespace differs. Sinric verifies against the raw
+     payload slice on the wire, so every event failed verification and was dropped
+     with no error. The payload is now serialized **once** and spliced into the
+     envelope so the signed bytes equal the transmitted bytes.
+- **Hardcoded HCI index in the BLE monitor** — same fix as `switchbot_ctl`; the
+  Sinric bridge now resolves the HCI index dynamically.
 - **`CONFIG_KEY_TABLE_SIZE`** — set to the firmware-supported value (12); the previous
   value caused `ERROR_INVALID_VALUE (54)` on this NCP.
 - **`ezsp_spi_bridge` NCP reset handling** — drain the initial SPI reset notification

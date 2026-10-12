@@ -8,6 +8,7 @@ Includes continuous BLE passive scanner for SwitchBot Motion/Contact sensors.
 
 import asyncio
 import base64
+import glob
 import hashlib
 import hmac
 import json
@@ -20,11 +21,33 @@ import sys
 import time
 import uuid
 
+try:
+    from zigbee_bridge import ZigbeeBridge
+except ImportError:  # running from the repo tree rather than /root
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+    from zigbee_bridge import ZigbeeBridge
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("SinricBridge")
 
 CONFIG_PATH = os.environ.get("SINRIC_CONFIG", "/etc/sinric_config.json")
 SENSOR_STATE_FILE = "/tmp/sensor_state.json"
+
+
+def hci_index():
+    """Resolve the HCI controller index dynamically.
+
+    The kernel may register the CSR8811 as hci1+ after a re-attach, so we must
+    not assume hci0 (see init.d/csr8811 and tools/switchbot_ctl.py).
+    """
+    devs = sorted(glob.glob("/sys/class/bluetooth/hci*"))
+    for dev in devs:
+        name = os.path.basename(dev)
+        try:
+            return int(name[3:])
+        except ValueError:
+            continue
+    return 0
 
 def load_config():
     if not os.path.exists(CONFIG_PATH):
@@ -75,40 +98,60 @@ class SinricHubBridge:
         await proc.communicate()
         logger.info(f"[Bot] BLE command dispatched for {mac} (Action: {action}, Exit: {proc.returncode})")
 
-    async def send_motion_event(self, device_id, is_motion):
-        if not self.ws:
-            logger.warning("Cannot send motion event: WebSocket is offline")
-            return
+    def sign_message(self, payload):
+        """Serialize the payload ONCE, HMAC those exact bytes, and splice them
+        into the envelope.
 
+        Sinric Pro verifies the signature against the raw payload slice on the
+        wire, not a server-side re-serialization. Re-serializing the whole
+        envelope (e.g. json.dumps(msg)) inserts different whitespace than the
+        bytes that were signed, which silently breaks verification and the
+        event is dropped with no error.
+        """
+        payload_str = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        sig = base64.b64encode(
+            hmac.new(
+                self.app_secret.encode("utf-8"),
+                payload_str.encode("utf-8"),
+                hashlib.sha256,
+            ).digest()
+        ).decode()
+        return (
+            '{"header":{"payloadVersion":2,"signatureVersion":1},"payload":'
+            + payload_str
+            + ',"signature":{"HMAC":"'
+            + sig
+            + '"}}'
+        )
+
+    async def send_sensor_event(self, device_id, action, value):
+        """Send an arbitrary Sinric Pro sensor event (device -> cloud)."""
+        if not self.ws:
+            logger.warning(f"Cannot send {action} event: WebSocket is offline")
+            return
         payload = {
-            "action": "setMotionState",
+            "action": action,
             "cause": {"type": "PHYSICAL_INTERACTION"},
             "createdAt": int(time.time()),
             "deviceId": device_id,
             "replyToken": str(uuid.uuid4()),
             "type": "event",
-            "value": {
-                "state": "detected" if is_motion else "notDetected"
-            }
+            "value": value,
         }
-        payload_str = json.dumps(payload, separators=(",", ":"))
-        sig = base64.b64encode(hmac.new(self.app_secret.encode("utf-8"), payload_str.encode("utf-8"), hashlib.sha256).digest()).decode()
-
-        msg = {
-            "header": {
-                "payloadVersion": 2,
-                "signatureVersion": 1
-            },
-            "payload": payload,
-            "signature": {
-                "HMAC": sig
-            }
-        }
-        logger.info(f"[SinricPro] 🚨 Dispatching motion event for {device_id}: {payload['value']['state']}")
         try:
-            await self.ws.send(json.dumps(msg))
+            await self.ws.send(self.sign_message(payload))
+            logger.info(f"[SinricPro] event {action} -> {device_id}: {value}")
         except Exception as e:
-            logger.error(f"[SinricPro] Failed to send motion event: {e}")
+            logger.error(f"[SinricPro] Failed to send {action} event: {e}")
+
+    async def send_motion_event(self, device_id, is_motion):
+        # NOTE: the Sinric Pro action for a Motion Sensor is the literal
+        # "motion" (NOT "setMotionState"); the value is a case-sensitive
+        # "detected"/"notDetected" string.
+        await self.send_sensor_event(
+            device_id, "motion",
+            {"state": "detected" if is_motion else "notDetected"},
+        )
 
     async def handle_message(self, ws, message_str):
         try:
@@ -193,7 +236,7 @@ class SinricHubBridge:
             sock = None
             try:
                 sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
-                sock.bind((0,))
+                sock.bind((hci_index(),))
                 fb = struct.pack("<IIIHxx", 0xffffffff, 0xffffffff, 0xffffffff, 0)
                 sock.setsockopt(0, 2, fb)
 
@@ -251,6 +294,23 @@ class SinricHubBridge:
                     except Exception:
                         pass
 
+    async def _zigbee_loop(self):
+        """Run the Zigbee bridge, retrying on EZSP disconnects.
+
+        NOTE: the EZSP SPI bridge accepts a single TCP client, so the standalone
+        zigbee_coordinator.py must NOT run at the same time as this daemon.
+        """
+        while self.running:
+            try:
+                await self.zigbee.run()
+                # run() returns when there is no joined network; retry later.
+                await asyncio.sleep(30)
+            except (TimeoutError, OSError, RuntimeError) as e:
+                logger.warning(f"[Zigbee] bridge error: {e}. Retrying in 15s...")
+                await asyncio.sleep(15)
+            except asyncio.CancelledError:
+                return
+
     async def run(self):
         import websockets
         headers = {
@@ -264,6 +324,14 @@ class SinricHubBridge:
         ssl_ctx.verify_mode = ssl.CERT_NONE
 
         asyncio.create_task(self.ble_monitor_loop())
+
+        # Zigbee -> Sinric bridge (owns the single-client EZSP TCP bridge).
+        # Runs in-process so both the EZSP bridge and the Sinric WebSocket have
+        # exactly one owner.
+        self.zigbee = ZigbeeBridge(
+            self.devices, self.send_sensor_event,
+        )
+        asyncio.create_task(self._zigbee_loop())
 
         while self.running:
             try:

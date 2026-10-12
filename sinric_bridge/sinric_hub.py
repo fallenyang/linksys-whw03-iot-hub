@@ -41,11 +41,11 @@ class SinricHubBridge:
 
     async def trigger_ble_bot(self, mac, state):
         logger.info(f"[Bot] Executing BLE trigger for {mac} (State: {state})")
-        # In a real environment, trigger via gatttool or bluetoothctl
-        cmd = f"timeout 6 gatttool -b {mac} --char-write-req -a 0x0016 -n 570100 2>/dev/null"
+        action = "on" if state else "off"
+        cmd = f"python3 /usr/sbin/switchbot_ctl --mac {mac} --action {action}"
         proc = await asyncio.create_subprocess_shell(cmd)
         await proc.communicate()
-        logger.info(f"[Bot] BLE command dispatched for {mac}")
+        logger.info(f"[Bot] BLE command dispatched for {mac} (Action: {action}, Exit: {proc.returncode})")
 
     async def handle_message(self, ws, message_str):
         try:

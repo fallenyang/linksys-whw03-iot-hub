@@ -52,6 +52,8 @@ jobs:
           chmod +x files/usr/sbin/ezsp_spi_bridge
           cp tools/ezsp-spi-flash files/usr/sbin/
           chmod +x files/usr/sbin/ezsp-spi-flash
+          cp tools/switchbot_ctl.py files/usr/sbin/switchbot_ctl
+          chmod +x files/usr/sbin/switchbot_ctl
 
           cp init.d/ezsp-bridge files/etc/init.d/
           chmod +x files/etc/init.d/ezsp-bridge

@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Linksys WHW03 IoT Hub</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: #151d30;
+      --border: #23314d;
+      --primary: #38bdf8;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      padding: 24px 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .container { width: 100%; max-width: 900px; display: flex; flex-direction: column; gap: 20px; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 24px; color: var(--primary); font-weight: 700; }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .badge-online { background: rgba(16, 185, 129, 0.2); color: var(--success); border: 1px solid var(--success); }
+    .badge-offline { background: rgba(239, 68, 68, 0.2); color: var(--danger); border: 1px solid var(--danger); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+    .card-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stat-row { display: flex; justify-content: space-between; font-size: 14px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 8px; }
+    .stat-label { color: var(--text-muted); }
+    .stat-value { font-weight: 500; font-family: monospace; }
+    .btn {
+      background: #0284c7;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn:hover { background: #0369a1; }
+    .btn-green { background: #059669; }
+    .btn-green:hover { background: #047857; }
+    .actions { display: flex; gap: 10px; margin-top: 6px; }
+    pre {
+      background: #070a13;
+      border: 1px solid var(--border);
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #38bdf8;
+      overflow-x: auto;
+      max-height: 180px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Linksys WHW03 IoT Hub</h1>
+        <p style="font-size: 13px; color: var(--text-muted); margin-top: 4px;">Hardware Mesh Radio Gateway (Zigbee + BLE)</p>
+      </div>
+      <div id="hub-badge" class="badge badge-online">Connecting...</div>
+    </header>
+
+    <div class="grid">
+      <!-- Zigbee Coordinator Card -->
+      <div class="card">
+        <div class="card-title">
+          <span>⚡ Zigbee Coordinator</span>
+          <span id="zigbee-badge" class="badge badge-online">Online</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Coprocessor</span>
+          <span class="stat-value" id="zb-chip">Silicon Labs EM3581</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Radio EUI64</span>
+          <span class="stat-value" id="zb-eui">00:0D:6F:00:00:00:00:01</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">TCP Socket</span>
+          <span class="stat-value" id="zb-port">Port 8888</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">ZHA Integration URL</span>
+          <span class="stat-value" id="zb-url" style="color:#38bdf8;">socket://192.168.0.1:8888</span>
+        </div>
+        <div class="actions">
+          <button class="btn btn-green" onclick="permitJoin()">Pair Devices (180s)</button>
+          <button class="btn" onclick="restartZigbee()">Restart Bridge</button>
+        </div>
+      </div>
+
+      <!-- Bluetooth Low Energy Card -->
+      <div class="card">
+        <div class="card-title">
+          <span>📡 Bluetooth (BLE)</span>
+          <span id="ble-badge" class="badge badge-online">Ready</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Radio Chip</span>
+          <span class="stat-value" id="ble-chip">Qualcomm CSR8811</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Internal Bus</span>
+          <span class="stat-value">/dev/ttyMSM1</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Daemon</span>
+          <span class="stat-value">BlueZ 5.72</span>
+        </div>
+        <div class="actions">
+          <button class="btn" onclick="scanBle()">Scan Nearby Devices (5s)</button>
+        </div>
+      </div>
+
+      <!-- System & 5G Uplink Card -->
+      <div class="card">
+        <div class="card-title">
+          <span>🌐 Network & System</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Hardware Model</span>
+          <span class="stat-value" id="sys-model">Linksys WHW03 V1</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">CPU</span>
+          <span class="stat-value">IPQ4019 Quad-Core ARM</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">5GHz Uplink IP</span>
+          <span class="stat-value" id="sys-5g-ip">--</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Free Memory</span>
+          <span class="stat-value" id="sys-mem">--</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Uptime</span>
+          <span class="stat-value" id="sys-uptime">--</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Console Output Card -->
+    <div class="card">
+      <div class="card-title">
+        <span>📋 Activity & Scan Results</span>
+        <button class="btn" style="padding:4px 8px; font-size:11px;" onclick="clearLog()">Clear</button>
+      </div>
+      <pre id="console-log">Connecting to IoT Hub API...</pre>
+    </div>
+  </div>
+
+  <script>
+    const logEl = document.getElementById('console-log');
+    function log(msg) {
+      const time = new Date().toLocaleTimeString();
+      logEl.innerText = `[${time}] ${msg}\n` + logEl.innerText;
+    }
+    function clearLog() { logEl.innerText = ""; }
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch('/cgi-bin/api.cgi');
+        const data = await res.json();
+        
+        document.getElementById('hub-badge').className = 'badge badge-online';
+        document.getElementById('hub-badge').innerText = 'Online';
+
+        // Zigbee
+        document.getElementById('zb-chip').innerText = data.zigbee.chip;
+        document.getElementById('zb-eui').innerText = data.zigbee.eui64;
+        document.getElementById('zb-port').innerText = `Port ${data.zigbee.tcp_port}`;
+        document.getElementById('zb-url').innerText = data.zigbee.zha_path;
+        document.getElementById('zigbee-badge').className = data.zigbee.status === 'online' ? 'badge badge-online' : 'badge badge-offline';
+        document.getElementById('zigbee-badge').innerText = data.zigbee.status;
+
+        // Bluetooth
+        document.getElementById('ble-chip').innerText = data.bluetooth.chip;
+        document.getElementById('ble-badge').innerText = data.bluetooth.status;
+
+        // System
+        document.getElementById('sys-model').innerText = data.system.model;
+        document.getElementById('sys-5g-ip').innerText = data.system.uplink_5g_ip;
+        document.getElementById('sys-mem').innerText = `${Math.round(data.system.memory_available_kb / 1024)} MB`;
+        
+        const uptimeMins = Math.round(data.system.uptime_seconds / 60);
+        document.getElementById('sys-uptime').innerText = `${uptimeMins} mins`;
+      } catch (err) {
+        document.getElementById('hub-badge').className = 'badge badge-offline';
+        document.getElementById('hub-badge').innerText = 'Offline';
+      }
+    }
+
+    async function permitJoin() {
+      log("Opening Zigbee pairing window for 180 seconds...");
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?permit_join');
+        const data = await res.json();
+        log(data.message || "Permit join active!");
+      } catch (e) { log("Failed to trigger permit join: " + e); }
+    }
+
+    async function restartZigbee() {
+      log("Restarting ezsp-bridge service...");
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?restart_zigbee');
+        const data = await res.json();
+        log(data.message || "Service restarted.");
+        setTimeout(fetchStatus, 1500);
+      } catch (e) { log("Failed to restart: " + e); }
+    }
+
+    async function scanBle() {
+      log("Scanning for nearby BLE devices (5 seconds)...");
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?ble_scan');
+        const data = await res.json();
+        log(data.raw || "Scan finished (no new devices).");
+      } catch (e) { log("BLE scan error: " + e); }
+    }
+
+    fetchStatus();
+    setInterval(fetchStatus, 4000);
+  </script>
+</body>
+</html>

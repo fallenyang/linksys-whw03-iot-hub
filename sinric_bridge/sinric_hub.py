@@ -304,7 +304,9 @@ class SinricHubBridge:
             try:
                 await self.zigbee.run()
                 # run() returns when there is no joined network; retry later.
-                await asyncio.sleep(30)
+                # Keep this interval generous: each retry re-handshakes the
+                # single-client EZSP bridge.
+                await asyncio.sleep(120)
             except (TimeoutError, OSError, RuntimeError) as e:
                 logger.warning(f"[Zigbee] bridge error: {e}. Retrying in 15s...")
                 await asyncio.sleep(15)

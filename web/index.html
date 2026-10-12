@@ -604,26 +604,43 @@
           return;
         }
 
-        container.innerHTML = devices.map(d => `
-          <div class="device-item" style="border-left: 3px solid var(--primary);">
-            <div class="device-info">
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span class="device-name">${d.name || 'SwitchBot Device'}</span>
-                <span class="badge badge-primary">${d.type.toUpperCase()}</span>
-                <span class="badge badge-online">PAIRED</span>
+        container.innerHTML = devices.map(d => {
+          const isMotion = d.type === 'motion';
+          const motionBadge = d.motion ? 
+            `<span class="badge" style="background:#ef4444; color:#fff; animation:pulse 1s infinite;">🚨 MOTION DETECTED</span>` : 
+            `<span class="badge" style="background:#10b981; color:#fff;">💤 CLEAR / IDLE</span>`;
+          const metaExtra = isMotion ? 
+            ` • Battery: <strong>${d.battery !== null ? d.battery + '%' : 'N/A'}</strong> • Light: <strong>${d.light}</strong> • Last: <code>${d.last_seen}</code>` : 
+            '';
+
+          const actionButtons = isMotion ? `
+            ${motionBadge}
+            <button class="btn btn-outline" style="padding:6px 8px; font-size:12px; color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
+          ` : `
+            <button class="btn btn-green" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570100')">⚡ Press</button>
+            <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570101')">Turn ON</button>
+            <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570102')">Turn OFF</button>
+            <button class="btn btn-outline" style="padding:6px 8px; font-size:12px; color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
+          `;
+
+          return `
+            <div class="device-item" style="border-left: 3px solid ${isMotion ? '#f59e0b' : 'var(--primary)'};">
+              <div class="device-info">
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="device-name">${d.name || 'SwitchBot Device'}</span>
+                  <span class="badge badge-primary">${d.type.toUpperCase()}</span>
+                  <span class="badge badge-online">ONLINE</span>
+                </div>
+                <div class="device-meta">
+                  MAC: <strong style="color:var(--text);">${d.mac}</strong> • Sinric ID: <code>${d.sinric_id || 'N/A'}</code>${metaExtra}
+                </div>
               </div>
-              <div class="device-meta">
-                MAC: <strong style="color:var(--text);">${d.mac}</strong> • Sinric ID: <code>${d.sinric_id || 'N/A'}</code>
+              <div class="actions">
+                ${actionButtons}
               </div>
             </div>
-            <div class="actions">
-              <button class="btn btn-green" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570100')">⚡ Press</button>
-              <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570101')">Turn ON</button>
-              <button class="btn" style="padding:6px 10px; font-size:12px;" onclick="triggerBot('${d.mac}', '570102')">Turn OFF</button>
-              <button class="btn btn-outline" style="padding:6px 8px; font-size:12px; color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-            </div>
-          </div>
-        `).join('');
+          `;
+        }).join('');
       } catch (err) {
         log("Error loading paired BLE devices: " + err);
         container.innerHTML = `<p style="color:var(--danger); font-size:13px;">Failed to load paired devices: ${err}</p>`;

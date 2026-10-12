@@ -46,10 +46,17 @@ case "$ACTION" in
         exit 0
         ;;
     ble_paired)
-        # Return list of paired BLE devices from config file
+        # Return list of paired BLE devices with live telemetry from config and sensor state
         PAIRED_JSON=$(python3 -c "
 import json, os
 cfg_file = '/etc/sinric_config.json'
+state_file = '/tmp/sensor_state.json'
+sensors = {}
+if os.path.exists(state_file):
+    try:
+        with open(state_file) as f: sensors = json.load(f)
+    except Exception: pass
+
 res = []
 if os.path.exists(cfg_file):
     try:
@@ -57,11 +64,17 @@ if os.path.exists(cfg_file):
             data = json.load(f)
             for d in data.get('devices', []):
                 if d.get('protocol') == 'ble' or 'mac' in d:
+                    mac = d.get('mac', '').upper()
+                    st = sensors.get(mac, {})
                     res.append({
                         'name': d.get('name', 'SwitchBot'),
-                        'mac': d.get('mac', '').upper(),
+                        'mac': mac,
                         'type': d.get('type', 'switch'),
-                        'sinric_id': d.get('sinric_id', '')
+                        'sinric_id': d.get('sinric_id', ''),
+                        'motion': st.get('motion', False),
+                        'battery': min(st.get('battery', 100), 100) if 'battery' in st else None,
+                        'light': st.get('light', 'unknown'),
+                        'last_seen': st.get('time_str', 'N/A')
                     })
     except Exception:
         pass

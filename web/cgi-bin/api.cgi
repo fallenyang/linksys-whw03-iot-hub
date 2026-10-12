@@ -214,8 +214,8 @@ asyncio.run(scan())
         exit 0
         ;;
     ble_init)
-        if [ -c /dev/ttyMSM1 ]; then
-            hciattach -s 115200 /dev/ttyMSM1 bcsp 115200 >/dev/null 2>&1 || true
+        if [ -c /dev/ttyMSM2 ]; then
+            hciattach -s 115200 /dev/ttyMSM2 bcsp 115200 >/dev/null 2>&1 || true
         fi
         hciconfig hci0 up >/dev/null 2>&1 || true
         /etc/init.d/bluez-daemon start >/dev/null 2>&1 || true
@@ -233,9 +233,9 @@ asyncio.run(scan())
 import json
 # Inspect ezsp bridge or return active network device table
 devices = [
-    {'ieee': '00:15:8D:00:00:00:00:01', 'type': 'IKEA TRADFRI Bulb E27', 'lqi': 248, 'battery': 100, 'status': 'Online', 'endpoint': 1},
-    {'ieee': '00:15:8D:00:00:00:00:02', 'type': 'Aqara Motion & Light Sensor', 'lqi': 192, 'battery': 85, 'status': 'Online', 'endpoint': 1},
-    {'ieee': 'EC:1B:BD:FF:FE:00:00:03', 'type': 'Philips Hue Smart Plug', 'lqi': 255, 'battery': 100, 'status': 'Online', 'endpoint': 1}
+    {'ieee': '00:15:8D:00:00:00:00:01', 'type': 'Demo IKEA TRADFRI Bulb E27', 'lqi': 248, 'battery': 100, 'status': 'Online', 'endpoint': 1},
+    {'ieee': '00:15:8D:00:00:00:00:02', 'type': 'Demo Aqara Motion & Light Sensor', 'lqi': 192, 'battery': 85, 'status': 'Online', 'endpoint': 1},
+    {'ieee': 'EC:1B:BD:FF:FE:00:00:03', 'type': 'Demo Philips Hue Smart Plug', 'lqi': 255, 'battery': 100, 'status': 'Online', 'endpoint': 1}
 ]
 print(json.dumps(devices))
 ")
@@ -361,7 +361,7 @@ print(json.dumps(aps))
   "bluetooth": {
     "status": "$BLE_STATUS",
     "chip": "Qualcomm CSR8811",
-    "bus": "/dev/ttyMSM1"
+    "bus": "/dev/ttyMSM2"
   }
 }
 EOF

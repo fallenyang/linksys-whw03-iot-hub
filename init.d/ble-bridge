@@ -7,12 +7,12 @@ STOP=10
 USE_PROCD=1
 
 start_service() {
-    # If hci0 is not up, attach CSR8811 UART on /dev/ttyMSM1
+    # If hci0 is not up, attach CSR8811 UART on /dev/ttyMSM2
     if ! hciconfig hci0 2>/dev/null | grep -q "UP"; then
-        if [ -c /dev/ttyMSM1 ]; then
-            logger -t ble-bridge "Attaching Qualcomm CSR8811 on /dev/ttyMSM1"
-            hciattach -s 115200 /dev/ttyMSM1 bcsp 115200 >/dev/null 2>&1 || \
-            btattach -B /dev/ttyMSM1 -P bcsp -S 115200 >/dev/null 2>&1 || true
+        if [ -c /dev/ttyMSM2 ]; then
+            logger -t ble-bridge "Attaching Qualcomm CSR8811 on /dev/ttyMSM2"
+            hciattach -s 115200 /dev/ttyMSM2 bcsp 115200 >/dev/null 2>&1 || \
+            btattach -B /dev/ttyMSM2 -P bcsp -S 115200 >/dev/null 2>&1 || true
             sleep 1
         fi
         hciconfig hci0 up >/dev/null 2>&1 || true

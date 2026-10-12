@@ -89,6 +89,41 @@ The SwitchBot Motion Sensor (`WoSensor`) broadcasts encrypted and unencrypted te
 
 ---
 
+## 3.3 Zigbee 3.0 Coordinator (EM3581 / EZSP v8)
+
+The Zigbee side uses the EM3581 NCP over SPI, exposed to userspace as a TCP EZSP
+socket by the `ezsp_spi_bridge` daemon (port `8888`). A standalone coordinator
+(`src/zigbee_coordinator.py`, using [`bellows`](https://github.com/zigpy/bellows))
+forms the network and pairs Zigbee 3.0 devices without Home Assistant or a full
+zigpy stack.
+
+### Operational notes (hard-won)
+
+- **Trust Center policies must be applied _after_ `formNetwork`/`networkInit`.**
+  `formNetwork` resets the NCP's volatile (RAM-only) TC policies. Setting them
+  beforehand produces a silent failure mode: the NCP accepts MAC/NWK association
+  (`JOIN_INDICATION` increments) but the Trust Center phase stalls, the child is
+  evicted (`CHILD_REMOVED` increments), and no `trustCenterJoinHandler` reaches the
+  host. Re-apply the policies after the network is up, and on every renewal cycle.
+- **Permit standard well-known-key joins with `ALLOW_JOINS | ALLOW_UNSECURED_REJOINS`.**
+  Do **not** add `JOINS_USE_INSTALL_CODE_KEY` unless the devices actually carry
+  install codes — including it makes the NCP refuse even the MAC association of a
+  well-known-key device (it only beacon-requests and never associates).
+- **Resume, don't re-form.** On restart, if `networkState() == JOINED_NETWORK`, call
+  `networkInit(NETWORK_INIT_NO_OPTIONS)` to restore the NVRAM-stored NWK key, TC link
+  key, and child table. Re-forming generates a fresh random network key and orphans
+  every joined device.
+- **The wildcard transient link key** (`FF:FF:FF:FF:FF:FF:FF:FF` → `ZigBeeAlliance09`)
+  is re-added on every permit, mirroring bellows' own `pre_permit()`. The reported
+  `remainingTimeSeconds = 0` for a wildcard entry is expected on this NCP.
+- **Only one EZSP host may connect to the bridge at a time.** The SPI bridge is a
+  single TCP client; a second client tears down the first session.
+
+`tools/permit_probe.py` is a diagnostic probe for verifying transient-key storage and
+watching MAC/APS counters live during a permit-join window.
+
+---
+
 ## 4. Software Architecture
 
 ```
@@ -133,7 +168,9 @@ The SwitchBot Motion Sensor (`WoSensor`) broadcasts encrypted and unencrypted te
 
 ## 5. Web Interface & Endpoints
 
-- **Web GUI:** Available directly on port 80: `http://192.168.0.1/` (or Wi-Fi STA IP).
+- **Web GUI:** Available directly on port 80: `http://<device-ip>/` (default gateway
+  `http://192.168.0.1/`, or the current Wi-Fi STA IP). The dashboard is a single
+  self-contained `index.html` with no external CDN dependencies.
   - **Overview:** System status, dual WAN IP, RAM/CPU metrics, coordinator badges.
   - **Bluetooth & SwitchBot:**
     - Live paired list with real-time motion indicators (**`🚨 MOTION DETECTED`** / **`💤 CLEAR / IDLE`**).
@@ -142,11 +179,14 @@ The SwitchBot Motion Sensor (`WoSensor`) broadcasts encrypted and unencrypted te
     - Manual device pairing and live BLE scan.
   - **Zigbee 3.0:** Network permit-join, device mapping, EZSP v8 bridge status.
   - **Sinric Pro Cloud:** Config editor and bridge daemon status.
+  - Responsive layout, reduced-motion support, and loading/empty/error states.
 - **REST API (`/cgi-bin/api.cgi`):**
   - `?action=status`: Full system and subsystem health metrics.
   - `?action=ble_paired`: Active paired devices with live sensor telemetry.
   - `?action=ble_trigger&mac=<MAC>&cmd=press`: Execute motor arm actuation.
   - `?action=ble_scan`: Discover nearby BLE peripherals.
+  - `?action=zigbee_devices`: Zigbee node/child listing.
+  - `?action=permit_join`: Open a Zigbee pairing window.
 
 ---
 
@@ -185,3 +225,34 @@ The SwitchBot Motion Sensor (`WoSensor`) broadcasts encrypted and unencrypted te
    ```sh
    /etc/init.d/sinric-bridge restart
    ```
+
+---
+
+## 7. Project Structure
+
+```
+linksys-iot-hub/
+├── README.md                  # This document
+├── CHANGELOG.md               # Notable changes (Keep a Changelog)
+├── firmware/                  # NCP firmware (.ebl), flash notes, OpenWrt manifest
+├── src/                       # ezsp_spi_bridge (C) + zigbee_coordinator.py
+│   ├── bridge.c / ezsp.c …    #   SPI↔EZSP TCP bridge daemon
+│   └── zigbee_coordinator.py  #   Standalone Zigbee 3.0 coordinator (bellows)
+├── tools/                     # Diagnostic & flashing utilities
+│   ├── switchbot_ctl.py       #   Raw HCI SwitchBot driver
+│   ├── permit_probe.py        #   EZSP permit-join / transient-key probe
+│   └── em3581_btl_tool.c      #   Ember standalone bootloader (AN711/EBL)
+├── init.d/                    # procd service scripts (ezsp-bridge, ble-bridge, sinric-bridge)
+├── web/                       # Web GUI (index.html) + JSON CGI API (cgi-bin/api.cgi)
+├── sinric_bridge/             # Sinric Pro cloud bridge + config template
+└── .github/workflows/         # CI: cross-compile bridge + assemble firmware image
+```
+
+See [CHANGELOG.md](CHANGELOG.md) for the full history of notable changes.
+
+---
+
+## License
+
+See repository for license information. Hardware-specific calibration blobs
+(`/etc/psr_v1/*.psr`) belong to their respective vendor and are **not** included.

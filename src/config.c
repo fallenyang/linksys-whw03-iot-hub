@@ -51,7 +51,7 @@ struct cfg cfg = {
 	// Commands that touch the radio (joinNetwork, startScan) take far
 	// longer to answer than the SPI-level queries; 64 bytes at 1 MHz is
 	// only ~0.5 ms and joinNetwork was intermittently missing its reply.
-	.wait_bytes	= 512,
+	.wait_bytes	= 4000,
 	.ezsp_version	= 4,
 	.ezsp_want	= 4,
 	.tx_power	= 8,

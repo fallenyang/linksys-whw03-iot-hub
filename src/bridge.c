@@ -235,14 +235,14 @@ void bridge_drain_callbacks(struct bridge *b)
 	uint8_t frame[ASH_MAX_FRAME];
 	int guard;
 
-	if (b->cli < 0 || !b->ready || !b->negotiated || b->p->hint < 0)
+	if (b->cli < 0 || !b->ready || !b->negotiated)
 		return;
 
-	// Bounded against a stuck nHOST_INT.
+	// Bounded against a stuck nHOST_INT or infinite callback loops.
 	for (guard = 0; guard < 32; guard++) {
 		int len;
 
-		if (gpio_get(b->p->hint) != 0)
+		if (b->p->hint >= 0 && gpio_get(b->p->hint) != 0)
 			return;
 
 		len = ezsp_relay_callback(b, frame, sizeof(frame));
@@ -261,6 +261,11 @@ void bridge_reset(struct bridge *b)
 		printf("  RST from host -- resetting the NCP\n");
 
 	ncp_reset(b->p);
+	msleep(50);
+
+	// Drain the initial SPI reset notification
+	uint8_t rx[32];
+	spi_txn_framed(b->spi, b->p, NULL, 0, rx, sizeof(rx));
 
 	b->frm = 0;
 	b->ack = 0;
@@ -533,7 +538,7 @@ int cmd_bridge(void)
 				inet_ntop(AF_INET, &ca.sin_addr, ip,
 					  sizeof(ip));
 				b.cli = fd;
-				b.ready = 0;
+				b.ready = 1;
 				b.negotiated = 0;
 				b.rxlen = 0;
 				b.esc = 0;
@@ -544,6 +549,10 @@ int cmd_bridge(void)
 
 				printf("  client %s connected\n", ip);
 				fflush(stdout);
+
+				// Send initial RSTACK so TCP clients like bellows know the NCP is ready
+				uint8_t rstack[3] = { ASH_CTRL_RSTACK, 0x02, ASH_RESET_SOFTWARE };
+				ash_send(&b, rstack, sizeof(rstack));
 			}
 		}
 

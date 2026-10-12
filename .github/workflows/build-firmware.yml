@@ -1,0 +1,75 @@
+name: Build OpenWrt IoT Hub Firmware & Assets
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-bridge-binary:
+    name: Cross-Compile ezsp_spi_bridge (ARMv7 musl)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v1
+        with:
+          version: 0.13.0
+
+      - name: Build Static Binary
+        run: |
+          mkdir -p build
+          zig cc -target arm-linux-musleabihf -O2 -s -static src/*.c -o build/ezsp_spi_bridge
+          file build/ezsp_spi_bridge
+
+      - name: Upload Bridge Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ezsp_spi_bridge
+          path: build/ezsp_spi_bridge
+
+  build-openwrt-imagebuilder:
+    name: Assemble Linksys WHW03 Firmware Image
+    runs-on: ubuntu-latest
+    needs: build-bridge-binary
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Bridge Binary
+        uses: actions/download-artifact@v4
+        with:
+          name: ezsp_spi_bridge
+          path: files/usr/sbin/
+
+      - name: Prepare Custom Rootfs Overlay
+        run: |
+          mkdir -p files/usr/sbin files/etc/init.d files/root/ncp-fw
+          chmod +x files/usr/sbin/ezsp_spi_bridge
+          cp init.d/ezsp-bridge files/etc/init.d/
+          chmod +x files/etc/init.d/ezsp-bridge
+
+      - name: Download OpenWrt ImageBuilder for IPQ40xx
+        run: |
+          IB_URL="https://downloads.openwrt.org/releases/24.10.0/targets/ipq40xx/generic/openwrt-imagebuilder-24.10.0-ipq40xx-generic.Linux-x86_64.tar.zst"
+          curl -sSL "$IB_URL" -o ib.tar.zst || curl -sSL "https://downloads.immortalwrt.org/releases/24.10.5/targets/ipq40xx/generic/immortalwrt-imagebuilder-24.10.5-ipq40xx-generic.Linux-x86_64.tar.zst" -o ib.tar.zst
+          sudo apt-get update && sudo apt-get install -y zstd
+          tar --zstd -xf ib.tar.zst
+          mv openwrt-imagebuilder-* ib-dir 2>/dev/null || mv immortalwrt-imagebuilder-* ib-dir
+
+      - name: Build Tailored WHW03 Firmware
+        run: |
+          cd ib-dir
+          make image PROFILE="linksys_whw03" \
+            PACKAGES="bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spidev python3 python3-pip -wpad-basic-mbedtls -dnsmasq" \
+            FILES="../files"
+
+      - name: Archive Assembled Firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: linksys-whw03-iot-hub-firmware
+          path: ib-dir/bin/targets/ipq40xx/generic/*linksys_whw03*

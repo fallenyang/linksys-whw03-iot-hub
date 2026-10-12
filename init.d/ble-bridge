@@ -1,0 +1,29 @@
+#!/bin/sh /etc/rc.common
+# Procd service to initialize Qualcomm CSR8811 Bluetooth on Linksys WHW03
+
+START=80
+STOP=10
+
+USE_PROCD=1
+
+start_service() {
+    # If hci0 is not up, attach CSR8811 UART on /dev/ttyMSM1
+    if ! hciconfig hci0 2>/dev/null | grep -q "UP"; then
+        if [ -c /dev/ttyMSM1 ]; then
+            logger -t ble-bridge "Attaching Qualcomm CSR8811 on /dev/ttyMSM1"
+            hciattach -s 115200 /dev/ttyMSM1 bcsp 115200 >/dev/null 2>&1 || \
+            btattach -B /dev/ttyMSM1 -P bcsp -S 115200 >/dev/null 2>&1 || true
+            sleep 1
+        fi
+        hciconfig hci0 up >/dev/null 2>&1 || true
+    fi
+
+    # Ensure bluez daemon is active
+    if [ -x /etc/init.d/bluez-daemon ]; then
+        /etc/init.d/bluez-daemon start >/dev/null 2>&1 || true
+    fi
+}
+
+stop_service() {
+    hciconfig hci0 down >/dev/null 2>&1 || true
+}

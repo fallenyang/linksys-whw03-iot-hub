@@ -57,6 +57,8 @@ jobs:
           chmod +x files/etc/init.d/ezsp-bridge
           cp init.d/sinric-bridge files/etc/init.d/
           chmod +x files/etc/init.d/sinric-bridge
+          cp init.d/ble-bridge files/etc/init.d/
+          chmod +x files/etc/init.d/ble-bridge
 
           cp sinric_bridge/sinric_hub.py files/root/
           [ -f firmware/NCP_SPI_EM3581_678.ebl ] && cp firmware/NCP_SPI_EM3581_678.ebl files/root/ncp-fw/ || true
@@ -69,6 +71,7 @@ jobs:
           #!/bin/sh
           /etc/init.d/ezsp-bridge enable
           /etc/init.d/sinric-bridge enable
+          /etc/init.d/ble-bridge enable
           /etc/init.d/uhttpd enable
           exit 0
           EOF

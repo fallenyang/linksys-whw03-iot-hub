@@ -331,6 +331,11 @@ print(json.dumps(aps))
         [ -z "$IP_5G" ] && IP_5G=$(ip -4 addr show wwan 2>/dev/null | grep -o 'inet [0-9.]*' | awk '{print $2}')
         [ -z "$IP_5G" ] && IP_5G="Disconnected"
 
+        # Current Wi-Fi uplink SSID (from UCI, falling back to iwinfo)
+        SSID_5G=$(uci -q get wireless.@wifi-iface[0].ssid 2>/dev/null)
+        [ -z "$SSID_5G" ] && SSID_5G=$(iwinfo phy0-sta0 info 2>/dev/null | awk -F'"' '/ESSID/{print $2}')
+        [ -z "$SSID_5G" ] && SSID_5G="—"
+
         # Ethernet WAN Status
         IP_ETH=$(ip -4 addr show eth0 2>/dev/null | grep -o 'inet [0-9.]*' | awk '{print $2}')
         [ -z "$IP_ETH" ] && IP_ETH=$(ip -4 addr show eth1 2>/dev/null | grep -o 'inet [0-9.]*' | awk '{print $2}')
@@ -345,6 +350,7 @@ print(json.dumps(aps))
     "memory_available_kb": $MEM_FREE,
     "memory_total_kb": $MEM_TOTAL,
     "uplink_5g_ip": "$IP_5G",
+    "uplink_5g_ssid": "$SSID_5G",
     "ethernet_wan_ip": "$IP_ETH"
   },
   "sinricpro": {

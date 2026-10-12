@@ -899,6 +899,7 @@
 
         setStat('ov-5g-ip', data.system.uplink_5g_ip);
         setStat('ov-eth-ip', data.system.ethernet_wan_ip);
+        setStat('net-5g-ssid', 'SSID: ' + (data.system.uplink_5g_ssid || '—'));
         setStat('net-5g-addr', 'IP: ' + (data.system.uplink_5g_ip || '—'));
         setStat('net-eth-addr', 'IP: ' + (data.system.ethernet_wan_ip || '—'));
 

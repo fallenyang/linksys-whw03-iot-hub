@@ -27,16 +27,43 @@ except ImportError:  # running from the repo tree rather than /root
     sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
     from zigbee_bridge import ZigbeeBridge
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
+)
 logger = logging.getLogger("SinricBridge")
 
 CONFIG_PATH = os.environ.get("SINRIC_CONFIG", "/etc/sinric_config.json")
 SENSOR_STATE_FILE = "/tmp/sensor_state.json"
+IPC_SOCKET_PATH = "/tmp/sinric_hub.sock"
 
 # Minimum seconds between motion events for one device. Sinric Pro rate-limits
 # sensor events (documented as 1 per 60 s) and explicitly warns against spamming;
 # this only guards against rapid flaps -- steady state changes still send.
 MOTION_DEBOUNCE_S = 2.0
+
+
+def set_led(color, state, blink=False, delay_ms=500):
+    """Control RGB indicator LED (blue, green, red) via sysfs."""
+    base = f"/sys/class/leds/{color}:indicator"
+    if not os.path.exists(base):
+        return
+    trig_path = f"{base}/trigger"
+    bright_path = f"{base}/brightness"
+    try:
+        if blink:
+            with open(trig_path, "w") as f:
+                f.write("timer\n")
+            with open(f"{base}/delay_on", "w") as f:
+                f.write(f"{delay_ms}\n")
+            with open(f"{base}/delay_off", "w") as f:
+                f.write(f"{delay_ms}\n")
+        else:
+            with open(trig_path, "w") as f:
+                f.write("none\n")
+            with open(bright_path, "w") as f:
+                f.write("255\n" if state else "0\n")
+    except OSError:
+        pass
 
 
 def hci_index():
@@ -54,12 +81,14 @@ def hci_index():
             continue
     return 0
 
+
 def load_config():
     if not os.path.exists(CONFIG_PATH):
         logger.error(f"Config file not found at {CONFIG_PATH}")
         return None
     with open(CONFIG_PATH, "r") as f:
         return json.load(f)
+
 
 class SinricHubBridge:
     def __init__(self, config):
@@ -87,7 +116,7 @@ class SinricHubBridge:
                 "battery": battery,
                 "light": light,
                 "timestamp": int(time.time()),
-                "time_str": time.strftime("%Y-%m-%d %H:%M:%S")
+                "time_str": time.strftime("%Y-%m-%d %H:%M:%S"),
             }
             with open(SENSOR_STATE_FILE + ".tmp", "w") as f:
                 json.dump(cur, f)
@@ -101,7 +130,9 @@ class SinricHubBridge:
         cmd = f"/usr/sbin/switchbot_ctl {mac} {action}"
         proc = await asyncio.create_subprocess_shell(cmd)
         await proc.communicate()
-        logger.info(f"[Bot] BLE command dispatched for {mac} (Action: {action}, Exit: {proc.returncode})")
+        logger.info(
+            f"[Bot] BLE command dispatched for {mac} (Action: {action}, Exit: {proc.returncode})"
+        )
 
     def sign_message(self, payload):
         """Serialize the payload ONCE, HMAC those exact bytes, and splice them
@@ -154,7 +185,8 @@ class SinricHubBridge:
         # "motion" (NOT "setMotionState"); the value is a case-sensitive
         # "detected"/"notDetected" string.
         await self.send_sensor_event(
-            device_id, "motion",
+            device_id,
+            "motion",
             {"state": "detected" if is_motion else "notDetected"},
         )
 
@@ -168,70 +200,69 @@ class SinricHubBridge:
             if not action and not device_id:
                 return
 
-            logger.info(f"[SinricPro] Incoming action: {action} for Device: {device_id}")
+            logger.info(
+                f"[SinricPro] Incoming action: {action} for Device: {device_id}"
+            )
 
             if action == "setPowerState":
                 state = value.get("state") == "On"
                 for dev in self.devices:
-                    if dev.get("sinric_id") == device_id and dev.get("type") == "switch":
+                    if (
+                        dev.get("sinric_id") == device_id
+                        and dev.get("type") == "switch"
+                    ):
                         await self.trigger_ble_bot(dev.get("mac"), state)
                         break
 
                 response = {
-                    "header": {
-                        "responseFor": "setPowerState",
-                        "responseVersion": 2
-                    },
+                    "header": {"responseFor": "setPowerState", "responseVersion": 2},
                     "payload": {
                         "deviceId": device_id,
-                        "value": { "state": "On" if state else "Off" },
-                        "success": True
+                        "value": {"state": "On" if state else "Off"},
+                        "success": True,
                     },
-                    "timestamp": int(time.time())
+                    "timestamp": int(time.time()),
                 }
                 await ws.send(json.dumps(response))
         except Exception as e:
             logger.error(f"Error handling message: {e}")
 
     def decode_motion_payload(self, payload_bytes):
-        """
-        Extracts (is_motion, battery, light) from SwitchBot Motion Sensor:
-        Supports either:
-        1. SCAN_RSP ServiceData (0xFD3D): model 's', status byte 1 & 0x40
-        2. ADV_IND MfrData (0x0969): offset 12 bit 6 (0x40) or burst sequence
+        """Extract (is_motion, battery, light) from SwitchBot Motion Sensor telemetry.
+
+        Per the SwitchBot Open API BLE specification, sensor telemetry is
+        broadcast in the SCAN_RSP Service Data (UUID 0xFD3D) under model 's'
+        (0x73) or 'S' (0x53):
+          - Byte 0: Model 's' (0x73) or 'S' (0x53)
+          - Byte 1: Status (Bit 6 is PIR State: 1 = motion, 0 = clear)
+          - Byte 2: Battery capacity (0 - 100%)
+          - Byte 5: Light intensity (Bit 1:0 -> 1 = dark, 2 = bright)
+
+        Note: ADV_IND Manufacturer Data (Company ID 0x0969) does NOT encode
+        PIR state; its status byte (0xD5) has bit 6 permanently set, which
+        previously caused false alternating motion flapping against SCAN_RSP.
         """
         hex_p = payload_bytes.hex()
-        # 1. Check Service Data (0xFD3D)
         if "3dfd" in hex_p:
             pos = hex_p.find("3dfd")
-            sd = bytes.fromhex(hex_p[pos+4:])
-            if len(sd) >= 6 and (sd[0] in [0x73, 0x53]): # 's' or 'S'
+            sd = bytes.fromhex(hex_p[pos + 4 :])
+            if len(sd) >= 6 and (sd[0] in [0x73, 0x53]):  # 's' or 'S'
                 is_motion = bool(sd[1] & 0x40)
                 battery = sd[2] & 0x7F
                 light_code = sd[5] & 0x03
-                light = "bright" if light_code == 2 else ("dark" if light_code == 1 else "ambient")
+                light = (
+                    "bright"
+                    if light_code == 2
+                    else ("dark" if light_code == 1 else "ambient")
+                )
                 return is_motion, battery, light
-
-        # 2. Check Manufacturer Data (0x0969)
-        # Format: 020106 0dff6909 <MAC:6b> <Status:1b> <Battery:1b> <Light:1b> <Seq:1b>
-        if "6909" in hex_p:
-            pos = hex_p.find("6909")
-            mfr = bytes.fromhex(hex_p[pos+4:])
-            if len(mfr) >= 10:
-                # mfr[0:6] is reversed mac
-                status_byte = mfr[6]
-                battery_byte = mfr[7] & 0x7F
-                light_byte = mfr[8]
-                is_motion = bool(status_byte & 0x40)
-                light = "bright" if (light_byte & 0x02) else "dark"
-                return is_motion, battery_byte, light
 
         return None, None, None
 
     async def ble_monitor_loop(self):
         """Continuously listens to BLE broadcast beacons and extracts sensor telemetry."""
         logger.info("[BLE Monitor] Starting background BLE sensor listener...")
-        
+
         motion_map = {}
         for dev in self.devices:
             if dev.get("type") == "motion" and "mac" in dev:
@@ -240,43 +271,59 @@ class SinricHubBridge:
         while self.running:
             sock = None
             try:
-                sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
+                sock = socket.socket(
+                    socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI
+                )
                 sock.bind((hci_index(),))
-                fb = struct.pack("<IIIHxx", 0xffffffff, 0xffffffff, 0xffffffff, 0)
+                fb = struct.pack("<IIIHxx", 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0)
                 sock.setsockopt(0, 2, fb)
 
                 # Active scan to prompt Scan Responses (SCAN_RSP)
                 scan_param = struct.pack("<BHHBB", 0x01, 0x0010, 0x0010, 0x00, 0x00)
-                sock.send(bytes([0x01]) + struct.pack("<HB", 0x200b, len(scan_param)) + scan_param)
+                sock.send(
+                    bytes([0x01])
+                    + struct.pack("<HB", 0x200B, len(scan_param))
+                    + scan_param
+                )
                 await asyncio.sleep(0.05)
-                sock.send(bytes([0x01]) + struct.pack("<HBBB", 0x200c, 2, 1, 0))
+                sock.send(bytes([0x01]) + struct.pack("<HBBB", 0x200C, 2, 1, 0))
 
                 sock.setblocking(False)
                 loop = asyncio.get_running_loop()
 
                 while self.running:
                     pkt = await loop.sock_recv(sock, 1024)
-                    if not pkt or pkt[0] != 0x04: continue
-                    if pkt[1] == 0x3e and len(pkt) > 4 and pkt[3] == 0x02:
+                    if not pkt or pkt[0] != 0x04:
+                        continue
+                    if pkt[1] == 0x3E and len(pkt) > 4 and pkt[3] == 0x02:
                         num = pkt[4]
                         idx = 5
                         for _ in range(num):
-                            if idx + 8 > len(pkt): break
-                            evt_type, addr_type = pkt[idx], pkt[idx+1]
-                            addr_bytes = pkt[idx+2:idx+8]
+                            if idx + 8 > len(pkt):
+                                break
+                            evt_type, addr_type = pkt[idx], pkt[idx + 1]
+                            addr_bytes = pkt[idx + 2 : idx + 8]
                             mac = ":".join("%02X" % b for b in reversed(addr_bytes))
                             idx += 8
                             dlen = pkt[idx]
                             idx += 1
-                            payload = pkt[idx:idx+dlen]
+                            payload = pkt[idx : idx + dlen]
                             idx += dlen
-                            rssi = struct.unpack("<b", pkt[idx:idx+1])[0] if idx < len(pkt) else 0
+                            rssi = (
+                                struct.unpack("<b", pkt[idx : idx + 1])[0]
+                                if idx < len(pkt)
+                                else 0
+                            )
                             idx += 1
 
                             if mac in motion_map:
-                                is_motion, battery, light = self.decode_motion_payload(payload)
+                                is_motion, battery, light = self.decode_motion_payload(
+                                    payload
+                                )
                                 if is_motion is not None:
-                                    self.save_sensor_state(mac, is_motion, battery, light)
+                                    self.save_sensor_state(
+                                        mac, is_motion, battery, light
+                                    )
                                     last_st = self.last_motion_state.get(mac)
                                     now = time.time()
                                     last_time = self.last_motion_time.get(mac, 0)
@@ -293,17 +340,27 @@ class SinricHubBridge:
                                     ):
                                         self.last_motion_state[mac] = is_motion
                                         self.last_motion_time[mac] = now
-                                        st_str = "MOTION DETECTED" if is_motion else "IDLE / CLEAR"
-                                        logger.info(f"[Sensor] {mac}: {st_str} (Battery: {battery}%, Light: {light}, RSSI: {rssi}dBm)")
-                                        await self.send_motion_event(motion_map[mac], is_motion)
+                                        st_str = (
+                                            "MOTION DETECTED"
+                                            if is_motion
+                                            else "IDLE / CLEAR"
+                                        )
+                                        logger.info(
+                                            f"[Sensor] {mac}: {st_str} (Battery: {battery}%, Light: {light}, RSSI: {rssi}dBm)"
+                                        )
+                                        await self.send_motion_event(
+                                            motion_map[mac], is_motion
+                                        )
 
             except Exception as e:
-                logger.warning(f"[BLE Monitor] Scan exception: {e}. Restarting in 5s...")
+                logger.warning(
+                    f"[BLE Monitor] Scan exception: {e}. Restarting in 5s..."
+                )
                 await asyncio.sleep(5)
             finally:
                 if sock:
                     try:
-                        sock.send(bytes([0x01]) + struct.pack("<HBBB", 0x200c, 2, 0, 0))
+                        sock.send(bytes([0x01]) + struct.pack("<HBBB", 0x200C, 2, 0, 0))
                         sock.close()
                     except Exception:
                         pass
@@ -327,12 +384,145 @@ class SinricHubBridge:
             except asyncio.CancelledError:
                 return
 
+    def set_led_normal(self):
+        """Solid Blue = normal operational state."""
+        set_led("green", False)
+        set_led("red", False)
+        set_led("blue", True)
+
+    def set_led_pairing(self):
+        """Blinking Blue = pairing mode active."""
+        set_led("green", False)
+        set_led("red", False)
+        set_led("blue", True, blink=True, delay_ms=500)
+
+    async def flash_led_success(self):
+        """Solid Green flash for 2 seconds on successful device join."""
+        set_led("blue", False)
+        set_led("green", True)
+        await asyncio.sleep(2.0)
+        if self.zigbee and self.zigbee.permit_remaining > 0:
+            self.set_led_pairing()
+        else:
+            self.set_led_normal()
+
+    def _on_device_joined(self, dev_info):
+        logger.info(f"[Pairing] New device joined! Triggering success LED: {dev_info}")
+        asyncio.create_task(self.flash_led_success())
+
+    def _on_permit_expired(self):
+        logger.info("[Pairing] Permit window expired. Restoring normal LED.")
+        self.set_led_normal()
+
+    async def handle_ipc_client(self, reader, writer):
+        try:
+            line = await reader.readline()
+            if not line:
+                writer.close()
+                return
+            data = json.loads(line.decode("utf-8"))
+            cmd = data.get("cmd", "")
+            resp = {"success": True}
+
+            if cmd == "permit_join":
+                duration = int(data.get("duration", 180))
+                if self.zigbee:
+                    await self.zigbee.open_permit_join(duration)
+                self.set_led_pairing()
+                resp["permit_remaining"] = (
+                    self.zigbee.permit_remaining if self.zigbee else duration
+                )
+                resp["message"] = f"Pairing mode active for {duration}s"
+
+            elif cmd == "permit_stop":
+                if self.zigbee:
+                    await self.zigbee.close_permit_join()
+                self.set_led_normal()
+                resp["permit_remaining"] = 0
+                resp["message"] = "Pairing mode closed"
+
+            elif cmd == "toggle_pair":
+                duration = int(data.get("duration", 180))
+                if self.zigbee and self.zigbee.permit_remaining > 0:
+                    await self.zigbee.close_permit_join()
+                    self.set_led_normal()
+                    resp["permit_remaining"] = 0
+                    resp["message"] = "Pairing mode closed"
+                else:
+                    if self.zigbee:
+                        await self.zigbee.open_permit_join(duration)
+                    self.set_led_pairing()
+                    resp["permit_remaining"] = (
+                        self.zigbee.permit_remaining if self.zigbee else duration
+                    )
+                    resp["message"] = f"Pairing mode active for {duration}s"
+
+            elif cmd == "status":
+                resp["permit_remaining"] = (
+                    self.zigbee.permit_remaining if self.zigbee else 0
+                )
+                resp["permit_active"] = (
+                    (self.zigbee.permit_remaining > 0) if self.zigbee else False
+                )
+                resp["discovered"] = (
+                    self.zigbee.discovered_devices if self.zigbee else []
+                )
+                resp["children"] = self.zigbee.last_children if self.zigbee else []
+                resp["counters"] = self.zigbee.last_counters if self.zigbee else {}
+                resp["devices"] = self.devices
+
+            elif cmd == "clear_discovered":
+                if self.zigbee:
+                    self.zigbee.discovered_devices.clear()
+                resp["message"] = "Discovered devices cleared"
+
+            elif cmd == "add_device":
+                new_dev = data.get("device", {})
+                if new_dev:
+                    ieee = (new_dev.get("ieee") or "").lower()
+                    mac = (new_dev.get("mac") or "").lower()
+                    self.devices = [
+                        d
+                        for d in self.devices
+                        if (d.get("ieee") or "").lower() != ieee
+                        and (d.get("mac") or "").lower() != mac
+                    ]
+                    self.devices.append(new_dev)
+                    if new_dev.get("protocol") == "zigbee" and self.zigbee:
+                        self.zigbee.add_device_mapping(new_dev)
+                    # Persist to /etc/sinric_config.json
+                    cfg = {}
+                    if os.path.exists(CONFIG_PATH):
+                        with open(CONFIG_PATH, "r") as f:
+                            cfg = json.load(f)
+                    cfg["devices"] = self.devices
+                    with open(CONFIG_PATH, "w") as f:
+                        json.dump(cfg, f, indent=2)
+                    resp["message"] = f"Added device {new_dev.get('name')}"
+                else:
+                    resp["success"] = False
+                    resp["error"] = "No device provided"
+
+            else:
+                resp = {"success": False, "error": f"Unknown command: {cmd}"}
+
+            writer.write((json.dumps(resp) + "\n").encode("utf-8"))
+            await writer.drain()
+        except (json.JSONDecodeError, OSError, ValueError) as e:
+            err_resp = {"success": False, "error": str(e)}
+            writer.write((json.dumps(err_resp) + "\n").encode("utf-8"))
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
     async def run(self):
         import websockets
+
         headers = {
             "appkey": self.app_key,
             "deviceids": ";".join([d["sinric_id"] for d in self.devices]),
-            "platform": "OpenWrt-IPQ4019"
+            "platform": "OpenWrt-IPQ4019",
         }
 
         ssl_ctx = ssl.create_default_context()
@@ -342,17 +532,34 @@ class SinricHubBridge:
         asyncio.create_task(self.ble_monitor_loop())
 
         # Zigbee -> Sinric bridge (owns the single-client EZSP TCP bridge).
-        # Runs in-process so both the EZSP bridge and the Sinric WebSocket have
-        # exactly one owner.
         self.zigbee = ZigbeeBridge(
-            self.devices, self.send_sensor_event,
+            self.devices,
+            self.send_sensor_event,
         )
+        self.zigbee.on_device_joined = self._on_device_joined
+        self.zigbee.on_permit_expired = self._on_permit_expired
         asyncio.create_task(self._zigbee_loop())
+
+        # Start local Unix socket for Web GUI and physical WPS button
+        if os.path.exists(IPC_SOCKET_PATH):
+            try:
+                os.unlink(IPC_SOCKET_PATH)
+            except OSError:
+                pass
+        await asyncio.start_unix_server(self.handle_ipc_client, path=IPC_SOCKET_PATH)
+        try:
+            os.chmod(IPC_SOCKET_PATH, 0o666)
+        except OSError:
+            pass
+
+        self.set_led_normal()
 
         while self.running:
             try:
                 logger.info(f"Connecting to Sinric Pro Cloud ({self.ws_url})...")
-                async with websockets.connect(self.ws_url, extra_headers=headers, ssl=ssl_ctx) as ws:
+                async with websockets.connect(
+                    self.ws_url, extra_headers=headers, ssl=ssl_ctx
+                ) as ws:
                     self.ws = ws
                     logger.info("Connected to Sinric Pro Cloud!")
                     while self.running:
@@ -363,12 +570,14 @@ class SinricHubBridge:
                 logger.warning(f"Connection lost: {e}. Retrying in 10 seconds...")
                 await asyncio.sleep(10)
 
+
 def main():
     config = load_config()
     if not config:
         sys.exit(1)
     bridge = SinricHubBridge(config)
     asyncio.run(bridge.run())
+
 
 if __name__ == "__main__":
     main()

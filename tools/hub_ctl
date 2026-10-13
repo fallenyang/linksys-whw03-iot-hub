@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""CLI utility to query and control the Linksys WHW03 IoT Hub daemon."""
+
+import json
+import os
+import socket
+import sys
+
+IPC_SOCKET_PATH = "/tmp/sinric_hub.sock"
+
+
+def send_command(cmd_dict):
+    if not os.path.exists(IPC_SOCKET_PATH):
+        return {
+            "success": False,
+            "error": "Daemon is not running (/tmp/sinric_hub.sock not found)",
+        }
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(5.0)
+        s.connect(IPC_SOCKET_PATH)
+        payload = (json.dumps(cmd_dict) + "\n").encode("utf-8")
+        s.sendall(payload)
+        buf = b""
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+            if b"\n" in buf:
+                break
+        s.close()
+        return json.loads(buf.decode("utf-8").strip())
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        return {"success": False, "error": str(e)}
+
+
+def print_help():
+    print(
+        """Usage: hub_ctl <command> [args]
+
+Commands:
+  permit [duration]    Open Zigbee pairing window (default: 180s)
+  stop                 Immediately close pairing window
+  toggle [duration]    Toggle pairing window on/off (default: 180s)
+  status               Show hub status, pairing countdown, and devices
+  discovered           List newly discovered unconfigured devices
+  add <json>           Add a new device to the hub and configuration
+"""
+    )
+
+
+def main():
+    if len(sys.argv) < 2:
+        print_help()
+        sys.exit(1)
+
+    cmd = sys.argv[1].lower()
+
+    if cmd in ("permit", "pair", "open"):
+        duration = int(sys.argv[2]) if len(sys.argv) > 2 else 180
+        res = send_command({"cmd": "permit_join", "duration": duration})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("stop", "close"):
+        res = send_command({"cmd": "permit_stop"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("toggle", "toggle_pair"):
+        duration = int(sys.argv[2]) if len(sys.argv) > 2 else 180
+        res = send_command({"cmd": "toggle_pair", "duration": duration})
+        print(json.dumps(res, indent=2))
+
+    elif cmd == "status":
+        res = send_command({"cmd": "status"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd == "discovered":
+        res = send_command({"cmd": "status"})
+        disc = res.get("discovered", []) if res.get("success") else []
+        print(json.dumps(disc, indent=2))
+
+    elif cmd == "add":
+        if len(sys.argv) < 3:
+            print("Error: missing device JSON object")
+            sys.exit(1)
+        try:
+            dev_data = json.loads(sys.argv[2])
+            res = send_command({"cmd": "add_device", "device": dev_data})
+            print(json.dumps(res, indent=2))
+        except json.JSONDecodeError as e:
+            print(f"Error parsing device JSON: {e}")
+            sys.exit(1)
+
+    else:
+        print_help()
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

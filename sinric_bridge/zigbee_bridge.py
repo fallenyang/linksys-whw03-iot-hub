@@ -28,6 +28,14 @@ import time
 
 log = logging.getLogger("ZigbeeBridge")
 
+try:
+    from bellows.exception import ControllerError, EzspError
+
+    _EZSP_EXCEPTIONS = (ControllerError, EzspError, TimeoutError, OSError, RuntimeError)
+except ImportError:
+    _EZSP_EXCEPTIONS = (TimeoutError, OSError, RuntimeError)
+
+
 # ---------------------------------------------------------------------------
 # Zigbee cluster -> Sinric Pro action mapping.
 #
@@ -75,8 +83,9 @@ class ZigbeeBridge:
     this module does not need to know how the WebSocket is managed.
     """
 
-    def __init__(self, devices, send_sinric_event, port="socket://127.0.0.1:8888",
-                 channel=15):
+    def __init__(
+        self, devices, send_sinric_event, port="socket://127.0.0.1:8888", channel=15
+    ):
         self.port = port
         self.channel = channel
         self.send_sinric_event = send_sinric_event
@@ -96,7 +105,94 @@ class ZigbeeBridge:
         # de-dupe sensor spam: (ieee, action) -> last value
         self._last_state = {}
 
+        # Pairing mode & discovery state
+        self.permit_remaining = 0
+        self.permit_last_applied = -1
+        self.discovered_devices = []
+        self.on_device_joined = None
+        self.on_permit_expired = None
+        self.last_counters = {}
+        self.last_children = []
+
+    def add_device_mapping(self, dev):
+        """Dynamically add or update a Zigbee device mapping at runtime."""
+        self.zigbee_devices = [
+            d for d in self.zigbee_devices if d.get("ieee") != dev.get("ieee")
+        ]
+        self.zigbee_devices.append(dev)
+        ieee = (dev.get("ieee") or "").replace(":", "").lower()
+        if ieee:
+            self._by_ieee[ieee] = dev
+        for child in self.last_children:
+            if (child.get("ieee") or "").replace(":", "").lower() == ieee:
+                self._by_nwk[child["nwk"]] = dev
+
+    async def open_permit_join(self, duration_s=180):
+        """Open network pairing window for specified duration in seconds."""
+        from bellows import types
+
+        self.permit_remaining = max(1, int(duration_s))
+        self.permit_last_applied = -1
+        if self.ezsp:
+            try:
+                wildcard = types.EmberEUI64([0xFF] * 8)
+                await self.ezsp.addTransientLinkKey(
+                    partner=wildcard,
+                    transientKey=types.EmberKeyData(b"ZigBeeAlliance09"),
+                )
+                await self.ezsp.setPolicy(
+                    types.EzspPolicyId.TRUST_CENTER_POLICY,
+                    types.EzspDecisionId.ALLOW_PRECONFIGURED_KEY_JOINS,
+                )
+                await self.ezsp.setPolicy(
+                    types.EzspPolicyId.TC_KEY_REQUEST_POLICY,
+                    types.EzspDecisionId.ALLOW_TC_KEY_REQUESTS_AND_SEND_CURRENT_KEY,
+                )
+                await self.ezsp.permitJoining(min(self.permit_remaining, 254))
+                log.info(f"[Zigbee] pairing mode opened for {self.permit_remaining}s")
+            except _EZSP_EXCEPTIONS as e:
+                log.warning(f"[Zigbee] open_permit_join failed: {e}")
+
+    async def close_permit_join(self):
+        """Immediately close network pairing window."""
+        self.permit_remaining = 0
+        self.permit_last_applied = 0
+        if self.ezsp:
+            try:
+                await self.ezsp.permitJoining(0)
+                log.info("[Zigbee] pairing mode closed: permitJoining(0)")
+            except _EZSP_EXCEPTIONS as e:
+                log.warning(f"[Zigbee] close_permit_join failed: {e}")
+
     # -- EZSP lifecycle -----------------------------------------------------
+
+    async def _register_endpoint(self):
+        """Register Coordinator Endpoint 1 to receive incoming ZCL messages."""
+        clusters = [
+            0x0000,  # Basic
+            0x0006,  # On/Off (button click)
+            0x0008,  # Level Control
+            0x0012,  # Multistate Input (button multi-click)
+            0x0402,  # Temperature
+            0x0405,  # Humidity
+            0x0406,  # Occupancy / Motion
+            0x0500,  # IAS Zone
+            0x0B04,  # Electrical Measurement
+        ]
+        try:
+            (status,) = await self.ezsp.addEndpoint(
+                endpoint=1,
+                profileId=0x0104,  # Zigbee Home Automation (ZHA)
+                deviceId=0x0005,  # Configuration Tool / Coordinator
+                deviceVersion=0,
+                inputClusterCount=len(clusters),
+                outputClusterCount=2,
+                inputClusterList=clusters,
+                outputClusterList=[0x0006, 0x0008],
+            )
+            log.info(f"[Zigbee] registered application endpoint 1 (status: {status})")
+        except _EZSP_EXCEPTIONS as e:
+            log.warning(f"[Zigbee] addEndpoint failed: {e}")
 
     async def run(self):
         """Connect, resume/form the network, and process callbacks forever."""
@@ -108,7 +204,7 @@ class ZigbeeBridge:
                 "path": self.port,
                 "flow_control": None,
                 "baudrate": 115200,
-                "ezsp_version": 8,
+                "ezsp_version": 4,
             }
         )
         log.info(f"[Zigbee] connecting to EZSP bridge on {self.port} ...")
@@ -118,6 +214,9 @@ class ZigbeeBridge:
 
         (state,) = await self.ezsp.networkState()
         if state != types.EmberNetworkStatus.JOINED_NETWORK:
+            # Register endpoint while stack is down, prior to resume or form
+            await self._register_endpoint()
+
             # Resume the NVRAM-stored network first (cheap; preserves any
             # previously joined devices).
             log.info("[Zigbee] no active network; attempting NVRAM resume ...")
@@ -129,6 +228,8 @@ class ZigbeeBridge:
                 (state,) = await self.ezsp.networkState()
             except (TimeoutError, OSError, RuntimeError) as e:
                 log.debug(f"[Zigbee] networkInit failed: {e}")
+        else:
+            await self._register_endpoint()
 
         if state != types.EmberNetworkStatus.JOINED_NETWORK:
             # This EM3581 firmware does not persist formNetwork() to NVRAM, so
@@ -137,7 +238,9 @@ class ZigbeeBridge:
             # joined devices) stay up, so persistence is not required.
             log.info("[Zigbee] no stored network; forming a new network ...")
             if not await self._form_network():
-                log.warning("[Zigbee] could not form a network; Zigbee bridging disabled")
+                log.warning(
+                    "[Zigbee] could not form a network; Zigbee bridging disabled"
+                )
                 return
         log.info("[Zigbee] network is up; bridging Zigbee devices to Sinric")
 
@@ -167,15 +270,18 @@ class ZigbeeBridge:
             except (TimeoutError, OSError, RuntimeError) as e:
                 log.debug(f"[Zigbee] config {cfg_id} not applied: {e}")
 
+        # Ensure application endpoint is registered before forming the network
+        await self._register_endpoint()
+
         (coordinator_eui,) = await self.ezsp.getEui64()
         # Use a STABLE network key derived from the coordinator EUI64. This NCP
         # does not persist formNetwork() to NVRAM, so without a deterministic
         # key every restart would generate a new one and orphan joined devices
         # (they then attempt a secured rejoin with the old key, which shows up
         # as NWK_DECRYPTION_FAILURE with JOIN_INDICATION stuck at 0).
-        net_key = hashlib.sha256(
-            b"whw03-iot-hub:" + bytes(coordinator_eui)
-        ).digest()[:16]
+        net_key = hashlib.sha256(b"whw03-iot-hub:" + bytes(coordinator_eui)).digest()[
+            :16
+        ]
         sec = types.EmberInitialSecurityState()
         sec.bitmask = (
             types.EmberInitialSecurityBitmask.HAVE_PRECONFIGURED_KEY
@@ -218,65 +324,105 @@ class ZigbeeBridge:
         return True
 
     async def _renew_loop(self):
-        """Keep the join window, TC policies and transient key fresh.
-
-        Renewing every 60 s means a device can be paired at any time without a
-        separate 'open permit join' step, and matches bellows' pre_permit()
-        semantics (policies are volatile and reset by formNetwork).
-        """
+        """Manage permit join countdown, counter updates, and child table tracking."""
         from bellows import types
+
+        tick = 0
         while self.running:
             try:
-                wildcard = types.EmberEUI64([0xFF] * 8)
-                await self.ezsp.addTransientLinkKey(
-                    partner=wildcard, transientKey=types.EmberKeyData(b"ZigBeeAlliance09")
-                )
-                policy = (types.EzspDecisionBitmask.ALLOW_JOINS
-                          | types.EzspDecisionBitmask.ALLOW_UNSECURED_REJOINS)
-                await self.ezsp.setPolicy(types.EzspPolicyId.TRUST_CENTER_POLICY, policy)
-                await self.ezsp.setPolicy(
-                    types.EzspPolicyId.TC_KEY_REQUEST_POLICY,
-                    types.EzspDecisionId.ALLOW_TC_KEY_REQUESTS_AND_SEND_CURRENT_KEY,
-                )
-                await self.ezsp.permitJoining(254)
+                # Handle permit-joining window countdown
+                if self.permit_remaining > 0:
+                    if self.permit_last_applied <= 0:
+                        # Window just opened
+                        wildcard = types.EmberEUI64([0xFF] * 8)
+                        await self.ezsp.addTransientLinkKey(
+                            partner=wildcard,
+                            transientKey=types.EmberKeyData(b"ZigBeeAlliance09"),
+                        )
+                        await self.ezsp.setPolicy(
+                            types.EzspPolicyId.TRUST_CENTER_POLICY,
+                            types.EzspDecisionId.ALLOW_PRECONFIGURED_KEY_JOINS,
+                        )
+                        await self.ezsp.setPolicy(
+                            types.EzspPolicyId.TC_KEY_REQUEST_POLICY,
+                            types.EzspDecisionId.ALLOW_TC_KEY_REQUESTS_AND_SEND_CURRENT_KEY,
+                        )
+                        await self.ezsp.permitJoining(min(self.permit_remaining, 254))
+                        log.info(
+                            f"[Zigbee] pairing window active: permitJoining({min(self.permit_remaining, 254)})"
+                        )
+                    self.permit_remaining -= 1
+                    self.permit_last_applied = self.permit_remaining
+                    if self.permit_remaining <= 0:
+                        await self.ezsp.permitJoining(0)
+                        self.permit_last_applied = 0
+                        log.info("[Zigbee] pairing window expired: permitJoining(0)")
+                        if self.on_permit_expired:
+                            try:
+                                res = self.on_permit_expired()
+                                if asyncio.iscoroutine(res):
+                                    asyncio.create_task(res)
+                            except (TypeError, ValueError, RuntimeError, OSError) as e:
+                                log.warning(f"[Zigbee] on_permit_expired error: {e}")
+                elif self.permit_last_applied > 0:
+                    await self.ezsp.permitJoining(0)
+                    self.permit_last_applied = 0
+                    log.info("[Zigbee] pairing window closed: permitJoining(0)")
 
-                # Surface join activity so a pairing attempt is visible.
-                try:
-                    (vals,) = await self.ezsp.readCounters()
-                    interesting = {
-                        "JOIN_INDICATION": vals[16],
-                        "CHILD_REMOVED": vals[17],
-                        "NWK_DECRYPTION_FAILURE": vals[25],
-                    }
-                    if any(interesting.values()):
-                        log.info(f"[Zigbee] counters: {interesting}")
-                except (TimeoutError, OSError, RuntimeError, IndexError):
-                    pass
+                # Every 30 seconds: read counters and enumerate children
+                if tick % 30 == 0:
+                    try:
+                        (vals,) = await self.ezsp.readCounters()
+                        self.last_counters = {
+                            "MAC_RX_UNICAST": vals[2],
+                            "APS_DATA_RX_UNICAST": vals[8],
+                            "JOIN_INDICATION": vals[16],
+                            "CHILD_REMOVED": vals[17],
+                            "NWK_DECRYPTION_FAILURE": vals[25],
+                        }
+                    except (TimeoutError, OSError, RuntimeError, IndexError):
+                        pass
 
-                # Enumerate the child table so a registered device is visible
-                # (and so a mapped device can be resolved by NWK address).
-                try:
-                    from bellows import types as _t
-                    for i in range(32):
-                        (status, child) = await self.ezsp.getChildData(index=i)
-                        if status == _t.EmberStatus.SUCCESS:
-                            nwk = int(child.id)
-                            eui = child.eui64
-                            log.info(f"[Zigbee] child[{i}]: nwk=0x{nwk:04x} "
-                                     f"eui={eui} type={child.type.name}")
-                            key = str(eui).replace(":", "").lower()
-                            dev = self._by_ieee.get(key)
-                            if dev:
-                                self._by_nwk[nwk] = dev
-                                log.info(f"[Zigbee] child mapped to '{dev.get('name')}'")
-                        elif status == _t.EmberStatus.NOT_JOINED:
-                            break
-                except (TimeoutError, OSError, RuntimeError, IndexError,
-                        KeyError, AttributeError, TypeError):
-                    pass
-            except (TimeoutError, OSError, RuntimeError) as e:
-                log.warning(f"[Zigbee] renew failed: {e}")
-            await asyncio.sleep(60)
+                    try:
+                        from bellows import types as _t
+
+                        children = []
+                        for i in range(32):
+                            (status, child) = await self.ezsp.getChildData(index=i)
+                            if status == _t.EmberStatus.SUCCESS:
+                                nwk = int(child.id)
+                                eui = child.eui64
+                                key = str(eui).replace(":", "").lower()
+                                dev = self._by_ieee.get(key)
+                                if dev:
+                                    self._by_nwk[nwk] = dev
+                                children.append(
+                                    {
+                                        "index": i,
+                                        "nwk": nwk,
+                                        "ieee": str(eui),
+                                        "type": child.type.name,
+                                        "name": dev.get("name") if dev else None,
+                                    }
+                                )
+                            elif status == _t.EmberStatus.NOT_JOINED:
+                                break
+                        self.last_children = children
+                    except (
+                        TimeoutError,
+                        OSError,
+                        RuntimeError,
+                        IndexError,
+                        KeyError,
+                        AttributeError,
+                        TypeError,
+                    ):
+                        pass
+
+                tick += 1
+            except _EZSP_EXCEPTIONS as e:
+                log.warning(f"[Zigbee] renew tick failed: {e}")
+            await asyncio.sleep(1)
 
     def stop(self):
         self.running = False
@@ -294,8 +440,13 @@ class ZigbeeBridge:
         return self._by_nwk.get(nwk)
 
     def _on_ezsp_callback(self, frame_name, *args):
+        log.info(f"[Zigbee] EZSP callback: {frame_name}")
         if frame_name == "trustCenterJoinHandler":
-            unpacked = args[0] if (len(args) == 1 and isinstance(args[0], (list, tuple))) else args
+            unpacked = (
+                args[0]
+                if (len(args) == 1 and isinstance(args[0], (list, tuple)))
+                else args
+            )
             log.info(f"[Zigbee] DEVICE JOIN: trustCenterJoinHandler -> {unpacked}")
             try:
                 nwk, eui64, _upd, _decision, *_ = unpacked
@@ -303,22 +454,56 @@ class ZigbeeBridge:
                 dev = self._by_ieee.get(key)
                 if dev:
                     self._by_nwk[int(nwk)] = dev
-                    log.info(f"[Zigbee] mapped joined device 0x{int(nwk):04x} to "
-                             f"'{dev.get('name')}'")
+                    log.info(
+                        f"[Zigbee] mapped joined device 0x{int(nwk):04x} to "
+                        f"'{dev.get('name')}'"
+                    )
+                else:
+                    item = {
+                        "protocol": "zigbee",
+                        "nwk": int(nwk),
+                        "ieee": str(eui64).lower(),
+                        "time": time.time(),
+                        "status": "unconfigured",
+                    }
+                    if not any(
+                        d.get("ieee") == item["ieee"] for d in self.discovered_devices
+                    ):
+                        self.discovered_devices.append(item)
+                        log.info(
+                            f"[Zigbee] discovered new unconfigured device: {item['ieee']} (NWK: 0x{int(nwk):04x})"
+                        )
+                    if self.on_device_joined:
+                        try:
+                            res = self.on_device_joined(item)
+                            if asyncio.iscoroutine(res):
+                                asyncio.create_task(res)
+                        except (TypeError, ValueError, RuntimeError, OSError) as e:
+                            log.warning(f"[Zigbee] on_device_joined hook error: {e}")
             except (KeyError, ValueError, IndexError, TypeError):
                 pass
             return
 
         if frame_name != "incomingMessageHandler":
             return
-        unpacked = args[0] if (len(args) == 1 and isinstance(args[0], (list, tuple))) else args
+        unpacked = (
+            args[0] if (len(args) == 1 and isinstance(args[0], (list, tuple))) else args
+        )
         try:
-            (_mtype, aps_frame, lqi, rssi, sender, _bidx, _aidx, message, *_rest) = unpacked
-            cluster = aps_frame.clusterId
-            endpoint = aps_frame.destEndpoint
+            (_mtype, aps_frame, lqi, rssi, sender, _bidx, _aidx, message, *_rest) = (
+                unpacked
+            )
+            cluster = int(aps_frame.clusterId)
+            endpoint = int(
+                getattr(
+                    aps_frame,
+                    "destinationEndpoint",
+                    getattr(aps_frame, "destEndpoint", 1),
+                )
+            )
             zcl_cmd = message[2] if len(message) >= 3 else None
         except (KeyError, ValueError, IndexError, TypeError, AttributeError) as e:
-            log.debug(f"[Zigbee] unparsable incoming message: {e}")
+            log.warning(f"[Zigbee] unparsable incoming message: {e}")
             return
 
         # Dispatch asynchronously; callbacks must not block.
@@ -327,11 +512,31 @@ class ZigbeeBridge:
         )
 
     async def _handle_report(self, nwk, cluster, endpoint, message, zcl_cmd, lqi, rssi):
+        log.info(
+            f"[Zigbee] RX from 0x{nwk:04x} cluster=0x{cluster:04X} ep={endpoint} "
+            f"cmd={zcl_cmd} payload={message.hex()} lqi={lqi} rssi={rssi}"
+        )
         dev = self._resolve_device(nwk, None)
         # Without a device mapping we can still log the raw report for discovery.
         if not dev:
-            log.info(f"[Zigbee] report from unconfigured 0x{nwk:04x} "
-                     f"cluster=0x{cluster:04X} ep={endpoint} payload={message.hex()}")
+            suggested_type = "sensor"
+            if cluster in (0x0006, 0x0012):
+                suggested_type = "button"
+            elif cluster == 0x0406:
+                suggested_type = "motion"
+            elif cluster in (0x0402, 0x0405):
+                suggested_type = "temperature"
+
+            for d in self.discovered_devices:
+                if d.get("nwk") == nwk:
+                    d["suggested_type"] = suggested_type
+                    d["last_cluster"] = cluster
+                    break
+
+            log.info(
+                f"[Zigbee] report from unconfigured 0x{nwk:04x} (type: {suggested_type}) "
+                f"cluster=0x{cluster:04X} ep={endpoint} payload={message.hex()}"
+            )
             return
 
         # Zigbee buttons (e.g. Third Reality 3RSB22BZ) send either an On/Off
@@ -345,7 +550,9 @@ class ZigbeeBridge:
             if now - self._last_state.get(key, 0.0) < 2.0:
                 return
             self._last_state[key] = now
-            log.info(f"[Zigbee] {dev.get('name', nwk)} button press -> Sinric DoorbellPress")
+            log.info(
+                f"[Zigbee] {dev.get('name', nwk)} button press -> Sinric DoorbellPress"
+            )
             await self.send_sinric_event(
                 dev["sinric_id"], "DoorbellPress", {"state": "pressed"}
             )
@@ -368,8 +575,10 @@ class ZigbeeBridge:
         self._last_state[key] = decoded
 
         value = value_fn(decoded)
-        log.info(f"[Zigbee] {dev.get('name', nwk)} -> Sinric {action} {value} "
-                 f"(rssi={rssi} lqi={lqi})")
+        log.info(
+            f"[Zigbee] {dev.get('name', nwk)} -> Sinric {action} {value} "
+            f"(rssi={rssi} lqi={lqi})"
+        )
         await self.send_sinric_event(dev["sinric_id"], action, value)
 
     @staticmethod
@@ -384,7 +593,7 @@ class ZigbeeBridge:
             return message[-1] if len(message) >= 5 else None
         # Attribute report: [frame_ctrl, seq, cmd=0x0A, attrid(2), type, value...]
         if len(message) >= 6 and message[2] == 0x0A:
-            attrid = (message[3] | (message[4] << 8))
+            attrid = message[3] | (message[4] << 8)
             dtype = message[5]
             raw = message[6:]
             if dtype in (0x20,):  # uint8
@@ -392,7 +601,11 @@ class ZigbeeBridge:
             elif dtype in (0x21, 0x22):  # uint16 / uint24-ish
                 val = int.from_bytes(raw[:2], "little") if len(raw) >= 2 else None
             elif dtype in (0x29,):  # int16
-                val = int.from_bytes(raw[:2], "little", signed=True) if len(raw) >= 2 else None
+                val = (
+                    int.from_bytes(raw[:2], "little", signed=True)
+                    if len(raw) >= 2
+                    else None
+                )
             elif dtype in (0x18, 0x10):  # bitmap8 / bool
                 val = bool(raw[0]) if raw else None
             else:
@@ -409,13 +622,16 @@ class ZigbeeBridge:
         """Relay a Sinric command to the matching Zigbee device."""
         if not self.ezsp:
             return False
-        entry = next((d for d in self.zigbee_devices
-                      if d.get("sinric_id") == device_id), None)
+        entry = next(
+            (d for d in self.zigbee_devices if d.get("sinric_id") == device_id), None
+        )
         if not entry:
             return False
         # Command translation is intentionally minimal; extend per device type.
         # (Zigbee actuation requires the target's NWK + endpoint, resolved from
         # the address table once the device is joined.)
-        log.info(f"[Zigbee] Sinric command {action} {value} for {entry.get('name')} "
-                 f"(translation TODO for this device type)")
+        log.info(
+            f"[Zigbee] Sinric command {action} {value} for {entry.get('name')} "
+            f"(translation TODO for this device type)"
+        )
         return False

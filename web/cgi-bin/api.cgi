@@ -16,8 +16,15 @@ CONFIG_FILE="/etc/sinric_config.json"
 
 case "$ACTION" in
     permit_join)
-        /usr/sbin/ezsp_spi_bridge permit 180 >/dev/null 2>&1
-        echo '{"success":true,"message":"Permit join opened for 180s"}'
+        python3 /usr/sbin/hub_ctl permit 180 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        exit 0
+        ;;
+    permit_stop)
+        python3 /usr/sbin/hub_ctl stop 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        exit 0
+        ;;
+    permit_status)
+        python3 /usr/sbin/hub_ctl status 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
         exit 0
         ;;
     restart_zigbee)
@@ -111,6 +118,11 @@ if os.path.exists(cfg_file):
         else
             echo '{"success":false,"error":"Missing MAC"}'
         fi
+        exit 0
+        ;;
+    add_device)
+        BODY=$(cat /dev/stdin)
+        python3 /usr/sbin/hub_ctl add "$BODY" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
         exit 0
         ;;
     ble_unpair)
@@ -228,16 +240,49 @@ asyncio.run(scan())
         exit 0
         ;;
     zigbee_devices)
-        # Query active zigbee devices / children
+        # Query active zigbee devices / children via hub_ctl
         ZIGBEE_DEVS=$(python3 -c "
-import json
-# Inspect ezsp bridge or return active network device table
-devices = [
-    {'ieee': '00:15:8D:00:00:00:00:01', 'type': 'Demo IKEA TRADFRI Bulb E27', 'lqi': 248, 'battery': 100, 'status': 'Online', 'endpoint': 1},
-    {'ieee': '00:15:8D:00:00:00:00:02', 'type': 'Demo Aqara Motion & Light Sensor', 'lqi': 192, 'battery': 85, 'status': 'Online', 'endpoint': 1},
-    {'ieee': 'EC:1B:BD:FF:FE:00:00:03', 'type': 'Demo Philips Hue Smart Plug', 'lqi': 255, 'battery': 100, 'status': 'Online', 'endpoint': 1}
-]
-print(json.dumps(devices))
+import json, os, subprocess
+
+res = []
+try:
+    out = subprocess.check_output(['python3', '/usr/sbin/hub_ctl', 'status'], stderr=subprocess.DEVNULL, timeout=2).decode()
+    data = json.loads(out)
+    paired = [d for d in data.get('devices', []) if d.get('protocol') == 'zigbee']
+    children = {c.get('ieee', '').replace(':', '').lower(): c for c in data.get('children', [])}
+    for d in paired:
+        ieee = d.get('ieee', '')
+        key = ieee.replace(':', '').lower()
+        ch = children.get(key, {})
+        res.append({
+            'ieee': ieee,
+            'name': d.get('name', 'Zigbee Device'),
+            'type': d.get('type', 'button'),
+            'sinric_id': d.get('sinric_id', ''),
+            'lqi': 255,
+            'battery': 100,
+            'status': 'Online' if key in children else 'Paired',
+            'endpoint': 1
+        })
+except Exception:
+    cfg_file = '/etc/sinric_config.json'
+    if os.path.exists(cfg_file):
+        try:
+            with open(cfg_file) as f:
+                cfg = json.load(f)
+                for d in cfg.get('devices', []):
+                    if d.get('protocol') == 'zigbee':
+                        res.append({
+                            'ieee': d.get('ieee', ''),
+                            'name': d.get('name', 'Zigbee Device'),
+                            'type': d.get('type', 'button'),
+                            'sinric_id': d.get('sinric_id', ''),
+                            'status': 'Configured',
+                            'endpoint': 1
+                        })
+        except Exception:
+            pass
+print(json.dumps(res))
 ")
         echo "{\"success\":true,\"devices\":$ZIGBEE_DEVS}"
         exit 0

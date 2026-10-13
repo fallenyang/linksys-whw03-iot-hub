@@ -220,11 +220,16 @@ int ezsp_relay_callback(struct bridge *b, uint8_t *out, size_t outmax)
 	}
 
 	len = ezsp_relay(b->spi, b->p, f, n, out, outmax);
-	if (len <= id_off)
+	if (len < hdr)
 		return 0;
 
-	// noCallbacks just means the queue is empty; not something to forward.
-	if (out[id_off] == EZSP_NO_CALLBACKS)
+	// In v8, frame ID is 16-bit at offset 3
+	uint16_t fid = (b->ver >= 8)
+		? (uint16_t)(out[3] | (out[4] << 8))
+		: (uint16_t)out[id_off];
+
+	// noCallbacks (0x0007) and invalidCommand (0x0058) are not callbacks to forward.
+	if (fid == EZSP_NO_CALLBACKS || fid == 0x0058)
 		return 0;
 
 	return len;
@@ -238,18 +243,35 @@ void bridge_drain_callbacks(struct bridge *b)
 	if (b->cli < 0 || !b->ready || !b->negotiated)
 		return;
 
-	// Bounded against a stuck nHOST_INT or infinite callback loops.
-	for (guard = 0; guard < 32; guard++) {
-		int len;
+	// Bounded against infinite callback loops.
+	//
+	// Poll unconditionally rather than gating on nHOST_INT. On this board the
+	// line is not asserted for every queued callback (observed: APS data was
+	// received -- APS_DATA_RX_UNICAST climbed -- yet no incomingMessageHandler
+	// ever reached the host). The NCP replies EZSP_NO_CALLBACKS when the queue
+	// is empty, which ezsp_relay_callback() maps to a 0 return.
+	{
+		int cb_hdr, cb_id_off;
 
-		if (b->p->hint >= 0 && gpio_get(b->p->hint) != 0)
-			return;
+		ezsp_layout(b->ver, &cb_hdr, &cb_id_off);
 
-		len = ezsp_relay_callback(b, frame, sizeof(frame));
-		if (len <= 0)
-			return;
+		for (guard = 0; guard < 32; guard++) {
+			int len;
 
-		ash_send_data(b, frame, (size_t)len);
+			len = ezsp_relay_callback(b, frame, sizeof(frame));
+			if (len <= 0)
+				return;
+
+			if (!cfg.quiet) {
+				uint16_t fid = (b->ver >= 8)
+					? (uint16_t)(frame[3] | (frame[4] << 8))
+					: frame[cb_id_off];
+				printf("  callback 0x%04X -> host\n", fid);
+				fflush(stdout);
+			}
+
+			ash_send_data(b, frame, (size_t)len);
+		}
 	}
 }
 
@@ -269,7 +291,8 @@ void bridge_reset(struct bridge *b)
 
 	b->frm = 0;
 	b->ack = 0;
-	b->ver = 4;
+	b->cbseq = 0;
+	b->ver = (cfg.ezsp_want >= 4) ? (int)cfg.ezsp_want : 4;
 	memset(b->sent, 0, sizeof(b->sent));
 
 	rstack[0] = ASH_CTRL_RSTACK;
@@ -326,6 +349,17 @@ void bridge_handle_frame(struct bridge *b, uint8_t *f, size_t len)
 	b->ack = (uint8_t)((((ctrl >> 4) & 0x07) + 1) & 0x07);
 	ash_send_ack(b);
 
+	// Dynamically track client framing:
+	// In EZSP v8: frame is [seq, 0x00, 0x01, cmd_id_lo, cmd_id_hi, ...] (plen >= 5)
+	// In EZSP v4: frame is [seq, 0x00, cmd_id, ...] (plen >= 3)
+	if (plen >= 5 && ezsp[1] == 0x00 && ezsp[2] == 0x01) {
+		b->ver = 8;
+		b->negotiated = 1;
+	} else if (plen >= 3 && ezsp[1] == 0x00) {
+		b->ver = 4;
+		b->negotiated = 1;
+	}
+
 	ezsp_layout(b->ver, &hdr, &id_off);
 
 	rlen = ezsp_relay(b->spi, b->p, ezsp, plen, resp, sizeof(resp));
@@ -338,14 +372,32 @@ void bridge_handle_frame(struct bridge *b, uint8_t *f, size_t len)
 	}
 
 	// Adopt whatever version the two of them just agreed on.
-	if ((size_t)plen > (size_t)id_off && ezsp[id_off] == EZSP_VERSION &&
-	    rlen > hdr) {
-		int neg = resp[hdr];
+	// Detect EZSP version negotiation across v4, v5-v7, and v8+.
+	// Note: in EZSP replies, the NCP sets bit 7 of the frame control byte (resp[1] & 0x80).
+	{
+		int neg = -1;
+
+		if (plen >= 6 && ezsp[1] == 0x00 && ezsp[2] == 0x01 &&
+		    ezsp[3] == 0x00 && ezsp[4] == 0x00 &&
+		    rlen >= 6 && (resp[1] & 0x7F) == 0x00 && resp[2] == 0x01 &&
+		    resp[3] == 0x00 && resp[4] == 0x00) {
+			neg = resp[5];
+			b->ver = 8;
+		} else if (plen >= 6 && ezsp[1] == 0x00 && ezsp[2] == 0xFF &&
+			   ezsp[4] == 0x00 && rlen >= 6 && (resp[1] & 0x7F) == 0x00 &&
+			   resp[2] == 0xFF && resp[4] == 0x00) {
+			neg = resp[5];
+			b->ver = (neg >= 5 && neg <= 7) ? neg : 4;
+		} else if (plen >= 4 && ezsp[1] == 0x00 && ezsp[2] == 0x00 &&
+			   rlen >= 4 && (resp[1] & 0x7F) == 0x00 && resp[2] == 0x00) {
+			neg = resp[3];
+			b->ver = 4;
+		}
 
 		if (neg >= 4 && neg <= 13) {
-			if (neg != b->ver && !cfg.quiet)
-				printf("  client negotiated EZSP v%d\n", neg);
-			b->ver = neg;
+			if (!cfg.quiet)
+				printf("  client negotiated EZSP v%d (using v%d framing)\n",
+				       neg, b->ver);
 			b->negotiated = 1;
 		}
 	}
@@ -468,7 +520,8 @@ int cmd_bridge(void)
 	memset(&b, 0, sizeof(b));
 	b.p = &p;
 	b.cli = -1;
-	b.ver = 4;
+	b.ver = (cfg.ezsp_want >= 4) ? (int)cfg.ezsp_want : 4;
+	b.negotiated = 0;
 	b.spi = spi_open(cfg.spidev, cfg.speed);
 
 	if (p.hint < 0)
@@ -510,8 +563,8 @@ int cmd_bridge(void)
 			nfds++;
 		}
 
-		// Without an interrupt line, poll often enough to stay prompt.
-		timeout = (b.cli >= 0 && p.hint < 0) ? 20 : 1000;
+		// While client is connected, poll for callbacks every 50ms if idle.
+		timeout = (b.cli >= 0) ? 50 : 1000;
 
 		if (poll(pfd, (nfds_t)nfds, timeout) < 0) {
 			if (errno == EINTR)
@@ -544,7 +597,8 @@ int cmd_bridge(void)
 				b.esc = 0;
 				b.frm = 0;
 				b.ack = 0;
-				b.ver = 4;
+				b.cbseq = 0;
+				b.ver = (cfg.ezsp_want >= 4) ? (int)cfg.ezsp_want : 4;
 				memset(b.sent, 0, sizeof(b.sent));
 
 				printf("  client %s connected\n", ip);

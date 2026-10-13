@@ -10,6 +10,7 @@ IPC_SOCKET_PATH = "/tmp/sinric_hub.sock"
 
 
 def send_command(cmd_dict):
+    """Send command dictionary to the daemon's Unix domain socket."""
     if not os.path.exists(IPC_SOCKET_PATH):
         return {
             "success": False,
@@ -39,13 +40,21 @@ def print_help():
     print(
         """Usage: hub_ctl <command> [args]
 
-Commands:
-  permit [duration]    Open Zigbee pairing window (default: 180s)
-  stop                 Immediately close pairing window
-  toggle [duration]    Toggle pairing window on/off (default: 180s)
-  status               Show hub status, pairing countdown, and devices
-  discovered           List newly discovered unconfigured devices
-  add <json>           Add a new device to the hub and configuration
+Pairing & Discovery Commands:
+  permit [duration]        Open Zigbee pairing window (default: 180s)
+  stop                     Immediately close pairing window
+  toggle [duration]        Toggle pairing window on/off (default: 180s)
+  status                   Show hub status, pairing countdown, and devices
+  discovered               List newly discovered unconfigured devices
+  clear-discovered         Clear the list of discovered devices
+
+Device Configuration Commands:
+  devices                  List all configured devices (/etc/sinric_devices.json)
+  save-device <json>       Add or update a device configuration
+  add <json>               Alias for save-device
+  delete-device <id>       Remove a device by Sinric ID, IEEE, or MAC address
+  credentials              Get current Sinric Pro cloud credentials
+  save-credentials <k> <s> Save Sinric Pro App Key and App Secret
 """
     )
 
@@ -55,7 +64,7 @@ def main():
         print_help()
         sys.exit(1)
 
-    cmd = sys.argv[1].lower()
+    cmd = sys.argv[1].lower().replace("_", "-")
 
     if cmd in ("permit", "pair", "open"):
         duration = int(sys.argv[2]) if len(sys.argv) > 2 else 180
@@ -66,7 +75,7 @@ def main():
         res = send_command({"cmd": "permit_stop"})
         print(json.dumps(res, indent=2))
 
-    elif cmd in ("toggle", "toggle_pair"):
+    elif cmd in ("toggle", "toggle-pair"):
         duration = int(sys.argv[2]) if len(sys.argv) > 2 else 180
         res = send_command({"cmd": "toggle_pair", "duration": duration})
         print(json.dumps(res, indent=2))
@@ -80,17 +89,60 @@ def main():
         disc = res.get("discovered", []) if res.get("success") else []
         print(json.dumps(disc, indent=2))
 
-    elif cmd == "add":
+    elif cmd in ("clear-discovered", "cleardiscovered"):
+        res = send_command({"cmd": "clear_discovered"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("devices", "list-devices", "get-devices"):
+        res = send_command({"cmd": "list_devices"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("save-device", "savedevice", "add"):
         if len(sys.argv) < 3:
-            print("Error: missing device JSON object")
+            print(
+                json.dumps({"success": False, "error": "Missing device JSON argument"})
+            )
             sys.exit(1)
         try:
             dev_data = json.loads(sys.argv[2])
-            res = send_command({"cmd": "add_device", "device": dev_data})
+            res = send_command({"cmd": "save_device", "device": dev_data})
             print(json.dumps(res, indent=2))
         except json.JSONDecodeError as e:
-            print(f"Error parsing device JSON: {e}")
+            print(json.dumps({"success": False, "error": f"Invalid JSON: {e}"}))
             sys.exit(1)
+
+    elif cmd in ("delete-device", "deletedevice", "remove-device", "del"):
+        if len(sys.argv) < 3:
+            print(json.dumps({"success": False, "error": "Missing device ID argument"}))
+            sys.exit(1)
+        target_id = sys.argv[2]
+        res = send_command({"cmd": "delete_device", "id": target_id})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("credentials", "get-credentials"):
+        res = send_command({"cmd": "get_credentials"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("save-credentials", "savecredentials"):
+        if len(sys.argv) < 4:
+            print(
+                json.dumps(
+                    {
+                        "success": False,
+                        "error": "Usage: hub_ctl save-credentials <app_key> <app_secret>",
+                    }
+                )
+            )
+            sys.exit(1)
+        key = sys.argv[2]
+        sec = sys.argv[3]
+        res = send_command(
+            {
+                "cmd": "save_credentials",
+                "sinricpro": {"app_key": key, "app_secret": sec},
+            }
+        )
+        print(json.dumps(res, indent=2))
 
     else:
         print_help()

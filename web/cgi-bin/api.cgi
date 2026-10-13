@@ -12,8 +12,6 @@ else
 fi
 [ -z "$ACTION" ] && ACTION="status"
 
-CONFIG_FILE="/etc/sinric_config.json"
-
 case "$ACTION" in
     permit_join)
         python3 /usr/sbin/hub_ctl permit 180 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
@@ -38,18 +36,111 @@ case "$ACTION" in
         exit 0
         ;;
     get_config)
-        if [ -f "$CONFIG_FILE" ]; then
-            cat "$CONFIG_FILE"
-        else
-            echo '{"error":"config not found"}'
-        fi
+        python3 -c "
+import json, os
+cfg = {}
+cfg_file = '/etc/sinric_config.json'
+dev_file = '/etc/sinric_devices.json'
+if os.path.exists(cfg_file):
+    try:
+        with open(cfg_file) as f: cfg = json.load(f)
+    except Exception: pass
+if os.path.exists(dev_file):
+    try:
+        with open(dev_file) as f:
+            devs = json.load(f)
+            if isinstance(devs, list): cfg['devices'] = devs
+            elif isinstance(devs, dict) and 'devices' in devs: cfg['devices'] = devs['devices']
+    except Exception: pass
+print(json.dumps(cfg, indent=2))
+"
         exit 0
         ;;
     save_config)
-        # Read POST body from stdin
-        cat /dev/stdin > "$CONFIG_FILE"
+        python3 -c "
+import json, sys
+try:
+    data = json.load(sys.stdin)
+    with open('/etc/sinric_config.json', 'w') as f:
+        json.dump(data, f, indent=2)
+    if 'devices' in data:
+        with open('/etc/sinric_devices.json', 'w') as f:
+            json.dump(data['devices'], f, indent=2)
+except Exception as e:
+    sys.exit(1)
+" < /dev/stdin
         /etc/init.d/sinric-bridge restart >/dev/null 2>&1
         echo '{"success":true,"message":"Configuration saved and Sinric Pro bridge restarted"}'
+        exit 0
+        ;;
+    get_devices)
+        python3 /usr/sbin/hub_ctl devices 2>/dev/null || python3 -c "
+import json, os
+for path in ['/etc/sinric_devices.json', '/etc/sinric_config.json']:
+    if os.path.exists(path):
+        try:
+            with open(path) as f:
+                d = json.load(f)
+                devs = d if isinstance(d, list) else d.get('devices', [])
+                print(json.dumps({'success': True, 'devices': devs}))
+                break
+        except Exception:
+            pass
+else:
+    print('{\"success\":false,\"devices\":[]}')
+"
+        exit 0
+        ;;
+    save_device|add_device)
+        BODY=$(cat /dev/stdin)
+        python3 /usr/sbin/hub_ctl save-device "$BODY" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        exit 0
+        ;;
+    delete_device|remove_device)
+        ID=$(echo "$QUERY_STRING" | grep -o 'id=[^&]*' | cut -d= -f2)
+        if [ -z "$ID" ]; then
+            ID=$(cat /dev/stdin)
+        fi
+        if [ -n "$ID" ]; then
+            python3 /usr/sbin/hub_ctl delete-device "$ID" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        else
+            echo '{"success":false,"error":"Missing device ID"}'
+        fi
+        exit 0
+        ;;
+    get_credentials)
+        python3 /usr/sbin/hub_ctl credentials 2>/dev/null || python3 -c "
+import json, os
+cfg_file = '/etc/sinric_config.json'
+if os.path.exists(cfg_file):
+    try:
+        with open(cfg_file) as f:
+            cfg = json.load(f)
+            print(json.dumps({'success': True, 'sinricpro': cfg.get('sinricpro', {})}))
+    except Exception as e:
+        print(json.dumps({'success': False, 'error': str(e)}))
+else:
+    print('{\"success\":false,\"error\":\"config not found\"}')
+"
+        exit 0
+        ;;
+    save_credentials)
+        KEY=$(echo "$QUERY_STRING" | grep -o 'app_key=[^&]*' | cut -d= -f2)
+        SEC=$(echo "$QUERY_STRING" | grep -o 'app_secret=[^&]*' | cut -d= -f2)
+        if [ -z "$KEY" ] || [ -z "$SEC" ]; then
+            BODY=$(cat /dev/stdin)
+            KEY=$(echo "$BODY" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('sinricpro',{}).get('app_key','') or d.get('app_key',''))" 2>/dev/null)
+            SEC=$(echo "$BODY" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('sinricpro',{}).get('app_secret','') or d.get('app_secret',''))" 2>/dev/null)
+        fi
+        if [ -n "$KEY" ] && [ -n "$SEC" ]; then
+            python3 /usr/sbin/hub_ctl save-credentials "$KEY" "$SEC" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        else
+            echo '{"success":false,"error":"Missing App Key or App Secret"}'
+        fi
+        exit 0
+        ;;
+    clear_discovered)
+        python3 /usr/sbin/hub_ctl clear-discovered 2>/dev/null || echo '{"success":true,"message":"cleared"}'
         exit 0
         ;;
     ble_paired)
@@ -118,11 +209,6 @@ if os.path.exists(cfg_file):
         else
             echo '{"success":false,"error":"Missing MAC"}'
         fi
-        exit 0
-        ;;
-    add_device)
-        BODY=$(cat /dev/stdin)
-        python3 /usr/sbin/hub_ctl add "$BODY" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
         exit 0
         ;;
     ble_unpair)
@@ -209,10 +295,10 @@ asyncio.run(scan())
         if [ -n "$MAC" ]; then
             CTL_BIN="/usr/sbin/switchbot_ctl"
             if [ -x "$CTL_BIN" ]; then
-                OUT=$("$CTL_BIN" "$MAC" "$CMD" 2>&1)
+                "$CTL_BIN" "$MAC" "$CMD" >/dev/null 2>&1
                 STATUS=$?
             else
-                OUT=$(python3 "$(dirname "$0")/../../tools/switchbot_ctl.py" --mac "$MAC" --raw "$CMD" 2>&1)
+                python3 "$(dirname "$0")/../../tools/switchbot_ctl.py" --mac "$MAC" --raw "$CMD" >/dev/null 2>&1
                 STATUS=$?
             fi
             if [ $STATUS -eq 0 ]; then
@@ -382,8 +468,8 @@ print(json.dumps(aps))
         [ -z "$SSID_5G" ] && SSID_5G=$(iwinfo wwan info 2>/dev/null | sed -n 's/.*ESSID: "\(.*\)"/\1/p')
         if [ -z "$SSID_5G" ]; then
             for s in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([A-Za-z0-9_]*\)=wifi-iface$/\1/p'); do
-                if [ "$(uci -q get wireless.$s.mode)" = "sta" ]; then
-                    SSID_5G=$(uci -q get wireless.$s.ssid)
+                if [ "$(uci -q get wireless."$s".mode)" = "sta" ]; then
+                    SSID_5G=$(uci -q get wireless."$s".ssid)
                     break
                 fi
             done

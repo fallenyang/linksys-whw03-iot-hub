@@ -35,6 +35,7 @@ logger = logging.getLogger("SinricBridge")
 CONFIG_PATH = os.environ.get("SINRIC_CONFIG", "/etc/sinric_config.json")
 SENSOR_STATE_FILE = "/tmp/sensor_state.json"
 IPC_SOCKET_PATH = "/tmp/sinric_hub.sock"
+DEVICES_PATH = os.environ.get("SINRIC_DEVICES", "/etc/sinric_devices.json")
 
 # Minimum seconds between motion events for one device. Sinric Pro rate-limits
 # sensor events (documented as 1 per 60 s) and explicitly warns against spamming;
@@ -87,7 +88,21 @@ def load_config():
         logger.error(f"Config file not found at {CONFIG_PATH}")
         return None
     with open(CONFIG_PATH, "r") as f:
-        return json.load(f)
+        cfg = json.load(f)
+
+    # Prefer dedicated /etc/sinric_devices.json if present
+    if os.path.exists(DEVICES_PATH):
+        try:
+            with open(DEVICES_PATH, "r") as f:
+                devs = json.load(f)
+                if isinstance(devs, list):
+                    cfg["devices"] = devs
+                elif isinstance(devs, dict) and "devices" in devs:
+                    cfg["devices"] = devs["devices"]
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            logger.warning(f"Failed to load {DEVICES_PATH}: {e}")
+
+    return cfg
 
 
 class SinricHubBridge:
@@ -414,6 +429,55 @@ class SinricHubBridge:
         logger.info("[Pairing] Permit window expired. Restoring normal LED.")
         self.set_led_normal()
 
+    @staticmethod
+    def _atomic_json_dump(path: str, data: object):
+        """Atomically dump data to path using temporary file and atomic rename."""
+        tmp_path = path + ".tmp"
+        with open(tmp_path, "w") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+
+    def persist_devices(self):
+        """Save devices to dedicated /etc/sinric_devices.json and sync CONFIG_PATH."""
+        try:
+            self._atomic_json_dump(DEVICES_PATH, self.devices)
+        except OSError as e:
+            logger.warning(f"Failed to save {DEVICES_PATH}: {e}")
+
+        try:
+            cfg = {}
+            if os.path.exists(CONFIG_PATH):
+                try:
+                    with open(CONFIG_PATH, "r") as f:
+                        cfg = json.load(f)
+                except (OSError, ValueError, json.JSONDecodeError):
+                    cfg = {}
+            cfg["devices"] = self.devices
+            self._atomic_json_dump(CONFIG_PATH, cfg)
+        except OSError as e:
+            logger.warning(f"Failed to sync {CONFIG_PATH}: {e}")
+
+    def persist_credentials(self, key, sec):
+        """Save cloud credentials to CONFIG_PATH."""
+        self.app_key = key
+        self.app_secret = sec
+        try:
+            cfg = {}
+            if os.path.exists(CONFIG_PATH):
+                try:
+                    with open(CONFIG_PATH, "r") as f:
+                        cfg = json.load(f)
+                except (OSError, ValueError, json.JSONDecodeError):
+                    cfg = {}
+            cfg["sinricpro"] = {"app_key": key, "app_secret": sec}
+            self._atomic_json_dump(CONFIG_PATH, cfg)
+            return True
+        except OSError as e:
+            logger.warning(f"Failed to save credentials: {e}")
+            return False
+
     async def handle_ipc_client(self, reader, writer):
         try:
             line = await reader.readline()
@@ -471,37 +535,82 @@ class SinricHubBridge:
                 resp["counters"] = self.zigbee.last_counters if self.zigbee else {}
                 resp["devices"] = self.devices
 
+            elif cmd in ("list_devices", "get_devices"):
+                resp["devices"] = self.devices
+
+            elif cmd in ("save_device", "add_device"):
+                new_dev = data.get("device", {})
+                if new_dev:
+                    name = new_dev.get("name", "Device")
+                    sid = new_dev.get("sinric_id", "").strip()
+                    ieee = (new_dev.get("ieee") or "").strip().lower()
+                    mac = (new_dev.get("mac") or "").strip().lower()
+                    proto = new_dev.get("protocol", "zigbee" if ieee else "ble")
+                    new_dev["protocol"] = proto
+
+                    updated = False
+                    for i, d in enumerate(self.devices):
+                        d_sid = d.get("sinric_id", "").strip()
+                        d_ieee = (d.get("ieee") or "").strip().lower()
+                        d_mac = (d.get("mac") or "").strip().lower()
+                        if (
+                            (sid and d_sid and d_sid == sid)
+                            or (ieee and d_ieee and d_ieee == ieee)
+                            or (mac and d_mac and d_mac == mac)
+                        ):
+                            self.devices[i] = new_dev
+                            updated = True
+                            break
+                    if not updated:
+                        self.devices.append(new_dev)
+
+                    if proto == "zigbee" and self.zigbee:
+                        self.zigbee.add_device_mapping(new_dev)
+                    self.persist_devices()
+                    resp["devices"] = self.devices
+                    resp["message"] = f"Device '{name}' saved successfully"
+                else:
+                    resp["success"] = False
+                    resp["error"] = "No device provided"
+
+            elif cmd in ("delete_device", "remove_device"):
+                target_id = str(data.get("id", "")).strip().lower()
+                before_len = len(self.devices)
+                self.devices = [
+                    d
+                    for d in self.devices
+                    if d.get("sinric_id", "").strip().lower() != target_id
+                    and (d.get("ieee") or "").strip().lower() != target_id
+                    and (d.get("mac") or "").strip().lower() != target_id
+                ]
+                if len(self.devices) < before_len:
+                    self.persist_devices()
+                    resp["devices"] = self.devices
+                    resp["message"] = "Device removed successfully"
+                else:
+                    resp["success"] = False
+                    resp["error"] = f"Device '{target_id}' not found"
+
+            elif cmd == "get_credentials":
+                resp["sinricpro"] = {
+                    "app_key": self.app_key,
+                    "app_secret": self.app_secret,
+                }
+
+            elif cmd == "save_credentials":
+                creds = data.get("sinricpro", {})
+                key = creds.get("app_key", "").strip()
+                sec = creds.get("app_secret", "").strip()
+                if key and sec and self.persist_credentials(key, sec):
+                    resp["message"] = "Credentials saved"
+                else:
+                    resp["success"] = False
+                    resp["error"] = "Failed to save credentials or missing keys"
+
             elif cmd == "clear_discovered":
                 if self.zigbee:
                     self.zigbee.discovered_devices.clear()
                 resp["message"] = "Discovered devices cleared"
-
-            elif cmd == "add_device":
-                new_dev = data.get("device", {})
-                if new_dev:
-                    ieee = (new_dev.get("ieee") or "").lower()
-                    mac = (new_dev.get("mac") or "").lower()
-                    self.devices = [
-                        d
-                        for d in self.devices
-                        if (d.get("ieee") or "").lower() != ieee
-                        and (d.get("mac") or "").lower() != mac
-                    ]
-                    self.devices.append(new_dev)
-                    if new_dev.get("protocol") == "zigbee" and self.zigbee:
-                        self.zigbee.add_device_mapping(new_dev)
-                    # Persist to /etc/sinric_config.json
-                    cfg = {}
-                    if os.path.exists(CONFIG_PATH):
-                        with open(CONFIG_PATH, "r") as f:
-                            cfg = json.load(f)
-                    cfg["devices"] = self.devices
-                    with open(CONFIG_PATH, "w") as f:
-                        json.dump(cfg, f, indent=2)
-                    resp["message"] = f"Added device {new_dev.get('name')}"
-                else:
-                    resp["success"] = False
-                    resp["error"] = "No device provided"
 
             else:
                 resp = {"success": False, "error": f"Unknown command: {cmd}"}

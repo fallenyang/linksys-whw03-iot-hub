@@ -23,6 +23,8 @@ Supported Zigbee cluster -> Sinric mappings are in ZIGBEE_CLUSTER_MAP.
 
 import asyncio
 import logging
+import os
+import time
 
 log = logging.getLogger("ZigbeeBridge")
 
@@ -116,9 +118,8 @@ class ZigbeeBridge:
 
         (state,) = await self.ezsp.networkState()
         if state != types.EmberNetworkStatus.JOINED_NETWORK:
-            # Resume the NVRAM-stored network (same as the standalone
-            # coordinator): networkInit restores the stored NWK key, TC link
-            # key, PAN id and rejoins the stack.
+            # Resume the NVRAM-stored network first (cheap; preserves any
+            # previously joined devices).
             log.info("[Zigbee] no active network; attempting NVRAM resume ...")
             try:
                 await self.ezsp.networkInit(
@@ -130,16 +131,91 @@ class ZigbeeBridge:
                 log.debug(f"[Zigbee] networkInit failed: {e}")
 
         if state != types.EmberNetworkStatus.JOINED_NETWORK:
-            log.info("[Zigbee] no stored network; skipping Zigbee bridging "
-                     "(pair a device first)")
-            return
+            # This EM3581 firmware does not persist formNetwork() to NVRAM, so
+            # resume fails after a reboot. Form a fresh network and STAY
+            # CONNECTED: as long as this daemon runs, the network (and any
+            # joined devices) stay up, so persistence is not required.
+            log.info("[Zigbee] no stored network; forming a new network ...")
+            if not await self._form_network():
+                log.warning("[Zigbee] could not form a network; Zigbee bridging disabled")
+                return
         log.info("[Zigbee] network is up; bridging Zigbee devices to Sinric")
 
-        # Keep the coordinator's permit window / policies fresh (matching the
-        # standalone coordinator's behaviour) without blocking the event loop.
+        # Keep the permit window / policies / transient key fresh so a device
+        # can be paired at any time (no separate permit step needed).
         asyncio.create_task(self._renew_loop())
 
+    async def _form_network(self):
+        """Form a fresh coordinator network (used when NVRAM resume fails)."""
+        from bellows import types
+
+        # Table / stack / power configuration.
+        for cfg_id, val in (
+            (types.EzspConfigId.CONFIG_STACK_PROFILE, 2),
+            (types.EzspConfigId.CONFIG_SECURITY_LEVEL, 5),
+            (types.EzspConfigId.CONFIG_ADDRESS_TABLE_SIZE, 16),
+            (types.EzspConfigId.CONFIG_TRUST_CENTER_ADDRESS_CACHE_SIZE, 16),
+            (types.EzspConfigId.CONFIG_KEY_TABLE_SIZE, 12),
+            (types.EzspConfigId.CONFIG_MAX_END_DEVICE_CHILDREN, 32),
+            (types.EzspConfigId.CONFIG_INDIRECT_TRANSMISSION_TIMEOUT, 7680),
+            (types.EzspConfigId.CONFIG_END_DEVICE_POLL_TIMEOUT, 60),
+            (types.EzspConfigId.CONFIG_TX_POWER_MODE, 1),
+            (types.EzspConfigId.CONFIG_PACKET_BUFFER_COUNT, 0xFF),
+        ):
+            try:
+                await self.ezsp.setConfigurationValue(cfg_id, val)
+            except (TimeoutError, OSError, RuntimeError) as e:
+                log.debug(f"[Zigbee] config {cfg_id} not applied: {e}")
+
+        (coordinator_eui,) = await self.ezsp.getEui64()
+        sec = types.EmberInitialSecurityState()
+        sec.bitmask = (
+            types.EmberInitialSecurityBitmask.HAVE_PRECONFIGURED_KEY
+            | types.EmberInitialSecurityBitmask.HAVE_NETWORK_KEY
+            | types.EmberInitialSecurityBitmask.TRUST_CENTER_GLOBAL_LINK_KEY
+            | types.EmberInitialSecurityBitmask.REQUIRE_ENCRYPTED_KEY
+            | types.EmberInitialSecurityBitmask.HAVE_TRUST_CENTER_EUI64
+        )
+        sec.preconfiguredKey = types.EmberKeyData(b"ZigBeeAlliance09")
+        sec.networkKey = types.EmberKeyData(os.urandom(16))
+        sec.networkKeySequenceNumber = 0
+        sec.preconfiguredTrustCenterEui64 = coordinator_eui
+        try:
+            await self.ezsp.setInitialSecurityState(sec)
+        except (TimeoutError, OSError, RuntimeError) as e:
+            log.warning(f"[Zigbee] setInitialSecurityState failed: {e}")
+
+        params = types.EmberNetworkParameters()
+        params.extendedPanId = types.ExtendedPanId(
+            [0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44]
+        )
+        params.panId = types.EmberPanId(0x1A2B)
+        params.radioTxPower = 8
+        params.radioChannel = self.channel
+        params.joinMethod = types.EmberJoinMethod.USE_MAC_ASSOCIATION
+        params.nwkManagerId = types.EmberNodeId(0x0000)
+        params.nwkUpdateId = 0
+        params.channels = types.Channels(0x07FFF800)
+        try:
+            await self.ezsp._command("formNetwork", parameters=params)
+        except (TimeoutError, OSError, RuntimeError) as e:
+            log.warning(f"[Zigbee] formNetwork failed: {e}")
+            return False
+        await asyncio.sleep(2.0)
+        (state,) = await self.ezsp.networkState()
+        if state != types.EmberNetworkStatus.JOINED_NETWORK:
+            log.warning(f"[Zigbee] network did not come up: {state}")
+            return False
+        log.info(f"[Zigbee] formed network on channel {self.channel}")
+        return True
+
     async def _renew_loop(self):
+        """Keep the join window, TC policies and transient key fresh.
+
+        Renewing every 60 s means a device can be paired at any time without a
+        separate 'open permit join' step, and matches bellows' pre_permit()
+        semantics (policies are volatile and reset by formNetwork).
+        """
         from bellows import types
         while self.running:
             try:
@@ -150,6 +226,11 @@ class ZigbeeBridge:
                 policy = (types.EzspDecisionBitmask.ALLOW_JOINS
                           | types.EzspDecisionBitmask.ALLOW_UNSECURED_REJOINS)
                 await self.ezsp.setPolicy(types.EzspPolicyId.TRUST_CENTER_POLICY, policy)
+                await self.ezsp.setPolicy(
+                    types.EzspPolicyId.TC_KEY_REQUEST_POLICY,
+                    types.EzspDecisionId.ALLOW_TC_KEY_REQUESTS_AND_SEND_CURRENT_KEY,
+                )
+                await self.ezsp.permitJoining(254)
             except (TimeoutError, OSError, RuntimeError) as e:
                 log.debug(f"[Zigbee] renew failed: {e}")
             await asyncio.sleep(60)
@@ -193,6 +274,23 @@ class ZigbeeBridge:
         if not dev:
             log.info(f"[Zigbee] report from unconfigured 0x{nwk:04x} "
                      f"cluster=0x{cluster:04X} ep={endpoint} payload={message.hex()}")
+            return
+
+        # Zigbee buttons (e.g. Third Reality 3RSB22BZ) send either an On/Off
+        # command (0x0006) or a Multistate Input report (0x0012) per click.
+        # Sinric has no "button" template; a click maps to a Doorbell press.
+        if dev.get("type") == "button" and cluster in (0x0006, 0x0012):
+            # A single physical click can produce several ZCL frames; debounce
+            # so one click == one Sinric event.
+            key = ("btn", dev.get("ieee", str(nwk)))
+            now = time.monotonic()
+            if now - self._last_state.get(key, 0.0) < 2.0:
+                return
+            self._last_state[key] = now
+            log.info(f"[Zigbee] {dev.get('name', nwk)} button press -> Sinric DoorbellPress")
+            await self.send_sinric_event(
+                dev["sinric_id"], "DoorbellPress", {"state": "pressed"}
+            )
             return
 
         mapping = ZIGBEE_CLUSTER_MAP.get(cluster)

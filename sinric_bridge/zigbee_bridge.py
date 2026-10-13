@@ -22,8 +22,8 @@ Supported Zigbee cluster -> Sinric mappings are in ZIGBEE_CLUSTER_MAP.
 """
 
 import asyncio
+import hashlib
 import logging
-import os
 import time
 
 log = logging.getLogger("ZigbeeBridge")
@@ -168,6 +168,14 @@ class ZigbeeBridge:
                 log.debug(f"[Zigbee] config {cfg_id} not applied: {e}")
 
         (coordinator_eui,) = await self.ezsp.getEui64()
+        # Use a STABLE network key derived from the coordinator EUI64. This NCP
+        # does not persist formNetwork() to NVRAM, so without a deterministic
+        # key every restart would generate a new one and orphan joined devices
+        # (they then attempt a secured rejoin with the old key, which shows up
+        # as NWK_DECRYPTION_FAILURE with JOIN_INDICATION stuck at 0).
+        net_key = hashlib.sha256(
+            b"whw03-iot-hub:" + bytes(coordinator_eui)
+        ).digest()[:16]
         sec = types.EmberInitialSecurityState()
         sec.bitmask = (
             types.EmberInitialSecurityBitmask.HAVE_PRECONFIGURED_KEY
@@ -177,7 +185,7 @@ class ZigbeeBridge:
             | types.EmberInitialSecurityBitmask.HAVE_TRUST_CENTER_EUI64
         )
         sec.preconfiguredKey = types.EmberKeyData(b"ZigBeeAlliance09")
-        sec.networkKey = types.EmberKeyData(os.urandom(16))
+        sec.networkKey = types.EmberKeyData(net_key)
         sec.networkKeySequenceNumber = 0
         sec.preconfiguredTrustCenterEui64 = coordinator_eui
         try:
@@ -231,8 +239,21 @@ class ZigbeeBridge:
                     types.EzspDecisionId.ALLOW_TC_KEY_REQUESTS_AND_SEND_CURRENT_KEY,
                 )
                 await self.ezsp.permitJoining(254)
+
+                # Surface join activity so a pairing attempt is visible.
+                try:
+                    (vals,) = await self.ezsp.readCounters()
+                    interesting = {
+                        "JOIN_INDICATION": vals[16],
+                        "CHILD_REMOVED": vals[17],
+                        "NWK_DECRYPTION_FAILURE": vals[25],
+                    }
+                    if any(interesting.values()):
+                        log.info(f"[Zigbee] counters: {interesting}")
+                except (TimeoutError, OSError, RuntimeError, IndexError):
+                    pass
             except (TimeoutError, OSError, RuntimeError) as e:
-                log.debug(f"[Zigbee] renew failed: {e}")
+                log.warning(f"[Zigbee] renew failed: {e}")
             await asyncio.sleep(60)
 
     def stop(self):
@@ -251,6 +272,21 @@ class ZigbeeBridge:
         return self._by_nwk.get(nwk)
 
     def _on_ezsp_callback(self, frame_name, *args):
+        if frame_name == "trustCenterJoinHandler":
+            unpacked = args[0] if (len(args) == 1 and isinstance(args[0], (list, tuple))) else args
+            log.info(f"[Zigbee] DEVICE JOIN: trustCenterJoinHandler -> {unpacked}")
+            try:
+                nwk, eui64, _upd, _decision, *_ = unpacked
+                key = str(eui64).replace(":", "").lower()
+                dev = self._by_ieee.get(key)
+                if dev:
+                    self._by_nwk[int(nwk)] = dev
+                    log.info(f"[Zigbee] mapped joined device 0x{int(nwk):04x} to "
+                             f"'{dev.get('name')}'")
+            except (KeyError, ValueError, IndexError, TypeError):
+                pass
+            return
+
         if frame_name != "incomingMessageHandler":
             return
         unpacked = args[0] if (len(args) == 1 and isinstance(args[0], (list, tuple))) else args

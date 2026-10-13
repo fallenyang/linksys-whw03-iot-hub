@@ -33,6 +33,11 @@ logger = logging.getLogger("SinricBridge")
 CONFIG_PATH = os.environ.get("SINRIC_CONFIG", "/etc/sinric_config.json")
 SENSOR_STATE_FILE = "/tmp/sensor_state.json"
 
+# Minimum seconds between motion events for one device. Sinric Pro rate-limits
+# sensor events (documented as 1 per 60 s) and explicitly warns against spamming;
+# this only guards against rapid flaps -- steady state changes still send.
+MOTION_DEBOUNCE_S = 2.0
+
 
 def hci_index():
     """Resolve the HCI controller index dynamically.
@@ -276,7 +281,16 @@ class SinricHubBridge:
                                     now = time.time()
                                     last_time = self.last_motion_time.get(mac, 0)
 
-                                    if is_motion != last_st or (now - last_time > 60):
+                                    # Sinric Pro guidance: send a sensor event ONLY on
+                                    # a real state change -- never periodically ("don't
+                                    # spam events"; sensor events are capped at 1/60 s).
+                                    # A short debounce absorbs rapid flaps from the
+                                    # sensor's own advertisement bursts; the first
+                                    # observation always sends to establish baseline.
+                                    if is_motion != last_st and (
+                                        last_st is None
+                                        or (now - last_time) >= MOTION_DEBOUNCE_S
+                                    ):
                                         self.last_motion_state[mac] = is_motion
                                         self.last_motion_time[mac] = now
                                         st_str = "MOTION DETECTED" if is_motion else "IDLE / CLEAR"
@@ -305,8 +319,8 @@ class SinricHubBridge:
                 await self.zigbee.run()
                 # run() returns when there is no joined network; retry later.
                 # Keep this interval generous: each retry re-handshakes the
-                # single-client EZSP bridge.
-                await asyncio.sleep(120)
+                # single-client EZSP bridge, so avoid needless NCP churn.
+                await asyncio.sleep(600)
             except (TimeoutError, OSError, RuntimeError) as e:
                 logger.warning(f"[Zigbee] bridge error: {e}. Retrying in 15s...")
                 await asyncio.sleep(15)

@@ -252,6 +252,28 @@ class ZigbeeBridge:
                         log.info(f"[Zigbee] counters: {interesting}")
                 except (TimeoutError, OSError, RuntimeError, IndexError):
                     pass
+
+                # Enumerate the child table so a registered device is visible
+                # (and so a mapped device can be resolved by NWK address).
+                try:
+                    from bellows import types as _t
+                    for i in range(32):
+                        (status, child) = await self.ezsp.getChildData(index=i)
+                        if status == _t.EmberStatus.SUCCESS:
+                            nwk = int(child.id)
+                            eui = child.eui64
+                            log.info(f"[Zigbee] child[{i}]: nwk=0x{nwk:04x} "
+                                     f"eui={eui} type={child.type.name}")
+                            key = str(eui).replace(":", "").lower()
+                            dev = self._by_ieee.get(key)
+                            if dev:
+                                self._by_nwk[nwk] = dev
+                                log.info(f"[Zigbee] child mapped to '{dev.get('name')}'")
+                        elif status == _t.EmberStatus.NOT_JOINED:
+                            break
+                except (TimeoutError, OSError, RuntimeError, IndexError,
+                        KeyError, AttributeError, TypeError):
+                    pass
             except (TimeoutError, OSError, RuntimeError) as e:
                 log.warning(f"[Zigbee] renew failed: {e}")
             await asyncio.sleep(60)

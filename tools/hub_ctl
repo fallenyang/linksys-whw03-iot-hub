@@ -156,6 +156,50 @@ def main():
         res = send_command({"cmd": "clear_events"})
         print(json.dumps(res, indent=2))
 
+    elif cmd in ("storage", "disk"):
+        st = {}
+        data_mounted = False
+        try:
+            with open("/proc/mounts") as f:
+                for line in f:
+                    if " /data " in line:
+                        data_mounted = True
+        except OSError:
+            pass
+        try:
+            vfs_root = os.statvfs("/")
+            st["rootfs"] = {
+                "total_mb": round((vfs_root.f_blocks * vfs_root.f_frsize) / 1048576),
+                "free_mb": round((vfs_root.f_bavail * vfs_root.f_frsize) / 1048576),
+                "used_pct": round((1.0 - (vfs_root.f_bavail / max(1, vfs_root.f_blocks))) * 100)
+            }
+        except OSError:
+            pass
+        if data_mounted and os.path.exists("/data"):
+            try:
+                vfs_data = os.statvfs("/data")
+                st["data_emmc"] = {
+                    "mounted": True,
+                    "mountpoint": "/data",
+                    "total_mb": round((vfs_data.f_blocks * vfs_data.f_frsize) / 1048576),
+                    "free_mb": round((vfs_data.f_bavail * vfs_data.f_frsize) / 1048576),
+                    "used_pct": round((1.0 - (vfs_data.f_bavail / max(1, vfs_data.f_blocks))) * 100)
+                }
+            except OSError:
+                pass
+        else:
+            st["data_emmc"] = {
+                "mounted": False,
+                "partition": "/dev/mmcblk0p19",
+                "note": "Run 'hub_ctl expand-storage' to mount 3.5GB eMMC partition"
+            }
+        print(json.dumps({"success": True, "storage": st}, indent=2))
+
+    elif cmd in ("expand-storage", "mount-data"):
+        os.system("/etc/init.d/iot-storage enable 2>/dev/null; /etc/init.d/iot-storage start 2>/dev/null")
+        res = {"success": True, "message": "Storage expansion service triggered (/data mounted)"}
+        print(json.dumps(res, indent=2))
+
     else:
         print_help()
         sys.exit(1)

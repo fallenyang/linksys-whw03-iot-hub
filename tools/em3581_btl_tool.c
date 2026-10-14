@@ -330,12 +330,46 @@ static int do_flash(int spi, struct pins *p, const char *ebl_path)
 	return 0;
 }
 
+static int verify_whw03_hardware(void)
+{
+	FILE *f = fopen("/tmp/sysinfo/board_name", "r");
+	if (!f)
+		f = fopen("/proc/device-tree/model", "r");
+	if (!f) {
+		fprintf(stderr, "FATAL: Unable to verify board model. This tool is strictly locked to Linksys Velop WHW03 V1.\n");
+		return -1;
+	}
+
+	char buf[128];
+	memset(buf, 0, sizeof(buf));
+	if (!fgets(buf, sizeof(buf) - 1, f)) {
+		fclose(f);
+		return -1;
+	}
+	fclose(f);
+
+	if (!strstr(buf, "whw03") && !strstr(buf, "WHW03")) {
+		fprintf(stderr, "\n============================================================\n");
+		fprintf(stderr, "FATAL ERROR: HARDWARE MISMATCH DETECTED!\n");
+		fprintf(stderr, "Detected board: %s", buf);
+		fprintf(stderr, "This tool is strictly locked to Linksys Velop WHW03 V1.\n");
+		fprintf(stderr, "Driving radio GPIOs/SPI on other hardware may cause permanent hardware damage.\n");
+		fprintf(stderr, "Aborting execution.\n");
+		fprintf(stderr, "============================================================\n\n");
+		return -1;
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 2) {
 		fprintf(stderr, "Usage: %s <query | flash <image.ebl>>\n", argv[0]);
 		return 1;
 	}
+
+	if (verify_whw03_hardware() != 0)
+		return 1;
 
 	const char *action = argv[1];
 	struct pins p;

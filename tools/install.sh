@@ -1,20 +1,38 @@
 #!/bin/sh
 # -----------------------------------------------------------------------------
-# Linksys Velop WHW03 IoT Hub - Universal Installer
-# Compatible with:
-#   - OpenWrt v25+ (apk-tools)
-#   - OpenWrt v21/v22/v23/v24 (opkg)
+# Linksys Velop WHW03 V1 IoT Hub Installer
+# STRICT HARDWARE LOCKDOWN: Linksys Velop WHW03 V1 ONLY
 # -----------------------------------------------------------------------------
 set -e
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echo "=========================================================="
-echo "  Linksys Velop WHW03 IoT Hub - Installer"
-echo "  Hardware Target: Linksys WHW03 V1 (IPQ4019)"
+echo "  Linksys Velop WHW03 V1 IoT Hub - Installer"
+echo "  Hardware Target: Linksys WHW03 V1 (IPQ4019) ONLY"
 echo "=========================================================="
 
-# 1. Detect Package Manager (apk vs opkg)
+# 1. Hardware Verification (Mandatory Safety Gate)
+BOARD_ID="$(cat /tmp/sysinfo/board_name 2>/dev/null || cat /proc/device-tree/model 2>/dev/null || true)"
+case "$BOARD_ID" in
+    *whw03*|*WHW03*)
+        echo "==> [PASS] Verified hardware model: Linksys Velop WHW03 ($BOARD_ID)"
+        ;;
+    *)
+        echo ""
+        echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        echo "FATAL HARDWARE MISMATCH: INSTALLATION ABORTED"
+        echo "This IoT hub package is strictly designed and pinned to"
+        echo "Linksys Velop WHW03 V1 hardware. Attempting to run this on"
+        echo "unsupported devices ('$BOARD_ID') may cause permanent"
+        echo "hardware damage to other radios or power controllers."
+        echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        echo ""
+        exit 1
+        ;;
+esac
+
+# 2. Detect Package Manager (apk vs opkg)
 if command -v apk >/dev/null 2>&1; then
     PKG_MGR="apk"
     echo "==> Detected OpenWrt v25+ (apk package manager)"
@@ -62,20 +80,42 @@ chmod +x /usr/sbin/ezsp_spi_bridge /usr/sbin/em3581_btl_tool /usr/sbin/hub_ctl \
 [ -f "$DIR/etc/init.d/ezsp-bridge" ] && cp -f "$DIR/etc/init.d/ezsp-bridge" /etc/init.d/
 [ -f "$DIR/etc/init.d/sinric-bridge" ] && cp -f "$DIR/etc/init.d/sinric-bridge" /etc/init.d/
 [ -f "$DIR/etc/init.d/ble-bridge" ] && cp -f "$DIR/etc/init.d/ble-bridge" /etc/init.d/
-chmod +x /etc/init.d/csr8811 /etc/init.d/ezsp-bridge /etc/init.d/sinric-bridge /etc/init.d/ble-bridge 2>/dev/null || true
+[ -f "$DIR/etc/init.d/iot-storage" ] && cp -f "$DIR/etc/init.d/iot-storage" /etc/init.d/
+chmod +x /etc/init.d/csr8811 /etc/init.d/ezsp-bridge /etc/init.d/sinric-bridge \
+         /etc/init.d/ble-bridge /etc/init.d/iot-storage 2>/dev/null || true
 
-# 6. Copy Python daemons & precompiled EM3581 firmware
-[ -f "$DIR/root/sinric_hub.py" ] && cp -f "$DIR/root/sinric_hub.py" /root/
-[ -f "$DIR/root/zigbee_bridge.py" ] && cp -f "$DIR/root/zigbee_bridge.py" /root/
-[ -f "$DIR/root/zigbee_coordinator.py" ] && cp -f "$DIR/root/zigbee_coordinator.py" /root/
-[ -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" /root/ncp-fw/
+# 6. Initialize eMMC Storage (/data) if partition exists
+/etc/init.d/iot-storage enable 2>/dev/null || true
+/etc/init.d/iot-storage start 2>/dev/null || true
+
+# 7. Copy Python daemons & precompiled EM3581 firmware (prefer eMMC /data/iot-hub)
+if grep -q " /data " /proc/mounts; then
+    mkdir -p /data/iot-hub/app /data/iot-hub/firmware /data/iot-hub/www/cgi-bin /data/iot-hub/site-packages
+    [ -f "$DIR/root/sinric_hub.py" ] && cp -f "$DIR/root/sinric_hub.py" /data/iot-hub/app/
+    [ -f "$DIR/root/zigbee_bridge.py" ] && cp -f "$DIR/root/zigbee_bridge.py" /data/iot-hub/app/
+    [ -f "$DIR/root/zigbee_coordinator.py" ] && cp -f "$DIR/root/zigbee_coordinator.py" /data/iot-hub/app/
+    [ -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" /data/iot-hub/firmware/
+    ln -sf /data/iot-hub/app/sinric_hub.py /root/sinric_hub.py
+    ln -sf /data/iot-hub/app/zigbee_bridge.py /root/zigbee_bridge.py
+    ln -sf /data/iot-hub/app/zigbee_coordinator.py /root/zigbee_coordinator.py
+    ln -sf /data/iot-hub/firmware /root/ncp-fw
+    [ -f "$DIR/www/index.html" ] && cp -f "$DIR/www/index.html" /data/iot-hub/www/
+    [ -f "$DIR/www/cgi-bin/api.cgi" ] && cp -f "$DIR/www/cgi-bin/api.cgi" /data/iot-hub/www/cgi-bin/
+    chmod +x /data/iot-hub/www/cgi-bin/api.cgi 2>/dev/null || true
+    ln -sf /data/iot-hub/www/index.html /www/index.html
+    ln -sf /data/iot-hub/www/cgi-bin/api.cgi /www/cgi-bin/api.cgi
+else
+    [ -f "$DIR/root/sinric_hub.py" ] && cp -f "$DIR/root/sinric_hub.py" /root/
+    [ -f "$DIR/root/zigbee_bridge.py" ] && cp -f "$DIR/root/zigbee_bridge.py" /root/
+    [ -f "$DIR/root/zigbee_coordinator.py" ] && cp -f "$DIR/root/zigbee_coordinator.py" /root/
+    [ -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" /root/ncp-fw/
+    [ -f "$DIR/www/index.html" ] && cp -f "$DIR/www/index.html" /www/
+    [ -f "$DIR/www/cgi-bin/api.cgi" ] && cp -f "$DIR/www/cgi-bin/api.cgi" /www/cgi-bin/
+    chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
+fi
 [ -f "$DIR/etc/sinric_config.json.example" ] && cp -n "$DIR/etc/sinric_config.json.example" /etc/sinric_config.json.example
 
-# 7. Copy Web Dashboard & LuCI integration if present
-[ -f "$DIR/www/index.html" ] && cp -f "$DIR/www/index.html" /www/
-[ -f "$DIR/www/cgi-bin/api.cgi" ] && cp -f "$DIR/www/cgi-bin/api.cgi" /www/cgi-bin/
-chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
-
+# 8. Copy LuCI integration if present
 if [ -d "$DIR/usr/share/luci" ]; then
     mkdir -p /usr/share/luci/menu.d /usr/share/rpcd/acl.d /www/luci-static/resources/view/iot_hub
     cp -rf "$DIR/usr/share/luci/"* /usr/share/luci/ 2>/dev/null || true
@@ -83,8 +123,9 @@ if [ -d "$DIR/usr/share/luci" ]; then
     cp -rf "$DIR/www/luci-static/"* /www/luci-static/ 2>/dev/null || true
 fi
 
-# 8. Enable & Start Services
+# 9. Enable & Start Services
 echo "==> Enabling services in procd..."
+/etc/init.d/iot-storage enable 2>/dev/null || true
 /etc/init.d/csr8811 enable
 /etc/init.d/ezsp-bridge enable
 /etc/init.d/sinric-bridge enable

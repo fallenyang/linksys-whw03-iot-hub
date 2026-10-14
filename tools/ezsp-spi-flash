@@ -51,6 +51,17 @@ EOF
 [ -n "$IMAGE" ] || usage
 [ -f "$IMAGE" ] || { echo "no such image: $IMAGE" >&2; exit 1; }
 
+# Hardware Verification
+BOARD_ID="$(cat /tmp/sysinfo/board_name 2>/dev/null || cat /proc/device-tree/model 2>/dev/null || true)"
+case "$BOARD_ID" in
+    *whw03*|*WHW03*)
+        ;;
+    *)
+        echo "FATAL: This tool is strictly locked to Linksys Velop WHW03 V1. Detected '$BOARD_ID'. Aborting." >&2
+        exit 1
+        ;;
+esac
+
 # Primary: Use native standalone C flasher (zero dependencies, no vendor rootfs required)
 if [ -x /usr/sbin/em3581_btl_tool ]; then
 	echo "==> Using native standalone C flasher: /usr/sbin/em3581_btl_tool"

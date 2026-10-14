@@ -608,7 +608,7 @@
   </style>
 </head>
 <body>
-  <div class="container">
+  <main class="container">
     <header>
       <div class="brand">
         <h1>Linksys WHW03 IoT Hub</h1>
@@ -616,9 +616,20 @@
       </div>
       <div class="header-actions">
         <span id="global-badge" class="badge badge-warning">Loading…</span>
-        <button class="btn btn-outline btn-sm" onclick="fetchStatus()">🔄 Refresh</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="fetchStatus()">🔄 Refresh</button>
       </div>
     </header>
+
+    <!-- Hardware Protection & eMMC Storage Status Banner -->
+    <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: var(--radius); padding: 8px 14px; font-size: 0.78rem; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span class="badge badge-online">🔒 HARDWARE LOCKED</span>
+        <span style="color: var(--text);">Exclusively engineered for <strong>Linksys Velop WHW03 V1 (IPQ4019)</strong>. Native SPI &amp; GPIO drivers active.</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span id="header-emmc-badge" class="badge badge-primary">eMMC 4GB Active</span>
+      </div>
+    </div>
 
     <!-- Global Pairing Banner -->
     <div id="global-pairing-banner" style="display:none; background: linear-gradient(135deg, rgba(2,132,199,0.2) 0%, rgba(56,189,248,0.12) 100%); border: 1px solid var(--primary); border-radius: var(--radius); padding: 12px 18px; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; box-shadow: 0 4px 20px rgba(56,189,248,0.15);">
@@ -635,22 +646,22 @@
         </div>
       </div>
       <div class="actions">
-        <button class="btn btn-outline btn-sm" onclick="stopPermitJoin()" style="border-color:rgba(239,68,68,0.5); color:var(--danger);">Stop Pairing</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="stopPermitJoin()" style="border-color:rgba(239,68,68,0.5); color:var(--danger);">Stop Pairing</button>
       </div>
     </div>
 
     <!-- Navigation Tabs -->
-    <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('tab-overview', this)">🏠 Overview</button>
-      <button class="tab-btn" onclick="switchTab('tab-ble', this)">📱 Bluetooth &amp; SwitchBot</button>
-      <button class="tab-btn" onclick="switchTab('tab-zigbee', this)">⚡ Zigbee Network</button>
-      <button class="tab-btn" onclick="switchTab('tab-sinric', this)">☁️ Sinric Pro Cloud</button>
-      <button class="tab-btn" onclick="switchTab('tab-network', this)">🌐 Wi-Fi &amp; Uplinks</button>
-      <button class="tab-btn" onclick="switchTab('tab-logs', this)">📜 Device Activity</button>
-    </div>
+    <nav class="tabs" role="tablist" aria-label="Gateway Navigation Tabs">
+      <button type="button" role="tab" aria-selected="true" class="tab-btn active" onclick="switchTab('tab-overview', this)">🏠 Overview</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-ble', this)">📱 Bluetooth &amp; SwitchBot</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-zigbee', this)">⚡ Zigbee Network</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-sinric', this)">☁️ Sinric Pro Cloud</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-network', this)">🌐 Wi-Fi &amp; Uplinks</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-logs', this)">📜 Device Activity</button>
+    </nav>
 
     <!-- TAB 1: OVERVIEW -->
-    <div id="tab-overview" class="tab-content active">
+    <div id="tab-overview" role="tabpanel" class="tab-content active">
       <div class="grid">
         <div class="card">
           <div class="card-title">
@@ -723,7 +734,7 @@
 
         <div class="card">
           <div class="card-title">
-            <span>🌐 Network Uplink Sources</span>
+            <span>🌐 System, Network &amp; 4GB eMMC</span>
           </div>
           <div class="stat-row">
             <span class="stat-label">5GHz Wi-Fi (radio0)</span>
@@ -737,8 +748,17 @@
             <span class="stat-label">System RAM / Uptime</span>
             <span class="stat-value pending" id="ov-ram-uptime">—</span>
           </div>
+          <div class="stat-row">
+            <span class="stat-label">4GB eMMC Storage (/data)</span>
+            <span class="stat-value pending" id="ov-emmc-storage">—</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">RootFS Overlay (/)</span>
+            <span class="stat-value pending" id="ov-rootfs-storage">—</span>
+          </div>
           <div class="actions">
-            <button class="btn btn-outline" onclick="switchTab('tab-network')">Network Settings</button>
+            <button type="button" class="btn btn-outline" onclick="switchTab('tab-network')">Network Settings</button>
+            <button type="button" id="btn-mount-emmc" class="btn btn-outline" onclick="expandStorage()">💾 Mount /data</button>
           </div>
         </div>
       </div>
@@ -763,15 +783,15 @@
           <div style="font-size:0.88rem; font-weight:700; color:var(--text); margin-bottom:10px;">➕ Pair SwitchBot Manually</div>
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) 120px; gap:10px; align-items:end;">
             <div>
-              <label>MAC Address</label>
+              <label for="new-ble-mac">MAC Address</label>
               <input id="new-ble-mac" type="text" placeholder="e.g. AA:BB:CC:DD:EE:FF" value="">
             </div>
             <div>
-              <label>Device Name</label>
+              <label for="new-ble-name">Device Name</label>
               <input id="new-ble-name" type="text" placeholder="e.g. Living Room Bot" value="">
             </div>
             <div>
-              <label>Device Type</label>
+              <label for="new-ble-type">Device Type</label>
               <select id="new-ble-type">
                 <option value="switch">SwitchBot Bot (Switch)</option>
                 <option value="curtain">SwitchBot Curtain</option>
@@ -833,7 +853,7 @@
           <div class="progress-bar"><div id="permit-fill" class="progress-fill" style="width:100%; background:var(--success);"></div></div>
         </div>
 
-        <div id="discovered-panel" style="display:none;" class="panel" style="background:rgba(59,130,246,0.1); border:1px solid var(--primary);">
+        <div id="discovered-panel" class="panel" style="display:none; background:rgba(59,130,246,0.1); border:1px solid var(--primary);">
           <div style="font-weight:700; color:var(--primary); font-size:0.85rem; margin-bottom:6px;">✨ Newly Discovered Zigbee Device</div>
           <div id="discovered-list"></div>
         </div>
@@ -1017,7 +1037,7 @@
       </div>
     </div>
 
-  </div>
+  </main>
 
   <div id="toast">Action dispatched</div>
 
@@ -1026,23 +1046,23 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="modal-dev-title" class="modal-title">➕ Add Device</h3>
-        <button class="close-btn" onclick="closeModal('device-modal')">&times;</button>
+        <button type="button" class="close-btn" onclick="closeModal('device-modal')">&times;</button>
       </div>
       <input type="hidden" id="modal-dev-orig-id" value="">
       <div>
-        <label>Device Friendly Name</label>
+        <label for="modal-dev-name">Device Friendly Name</label>
         <input type="text" id="modal-dev-name" placeholder="e.g. Living Room Bot, Front Doorbell">
       </div>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
         <div>
-          <label>Protocol</label>
+          <label for="modal-dev-proto">Protocol</label>
           <select id="modal-dev-proto" onchange="onProtoChange()">
             <option value="zigbee">⚡ Zigbee 3.0</option>
             <option value="ble">📱 Bluetooth LE</option>
           </select>
         </div>
         <div>
-          <label>Device Type</label>
+          <label for="modal-dev-type">Device Type</label>
           <select id="modal-dev-type">
             <option value="button">Button / Doorbell</option>
             <option value="motion">Motion Sensor</option>
@@ -1052,19 +1072,19 @@
         </div>
       </div>
       <div>
-        <label id="modal-addr-label">Hardware Address (IEEE 64-bit Address)</label>
+        <label id="modal-addr-label" for="modal-dev-addr">Hardware Address (IEEE 64-bit Address)</label>
         <input type="text" id="modal-dev-addr" placeholder="e.g. 00:12:4b:00:23:45:67:89">
       </div>
       <div>
-        <label>Sinric Pro Device ID</label>
+        <label for="modal-dev-sinric">Sinric Pro Device ID</label>
         <input type="text" id="modal-dev-sinric" placeholder="e.g. 64a8b1c2d3e4f506... (from portal.sinric.pro)">
         <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
           Find or create this device at <a href="https://portal.sinric.pro" target="_blank" style="color:var(--primary); text-decoration:none;">portal.sinric.pro</a>.
         </div>
       </div>
       <div class="actions" style="justify-content:flex-end; margin-top:8px;">
-        <button class="btn btn-outline" onclick="closeModal('device-modal')">Cancel</button>
-        <button class="btn btn-primary" onclick="saveDeviceFromModal()">Save Device</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('device-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="saveDeviceFromModal()">Save Device</button>
       </div>
     </div>
   </div>
@@ -1074,27 +1094,27 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3 class="modal-title">🔑 Sinric Pro Cloud Credentials</h3>
-        <button class="close-btn" onclick="closeModal('creds-modal')">&times;</button>
+        <button type="button" class="close-btn" onclick="closeModal('creds-modal')">&times;</button>
       </div>
       <p style="font-size:0.84rem; color:var(--text-muted);">
         Enter your App Key and App Secret from your <a href="https://portal.sinric.pro" target="_blank" style="color:var(--primary);">Sinric Pro Portal</a> account settings.
       </p>
       <div>
-        <label>App Key</label>
+        <label for="modal-app-key">App Key</label>
         <input type="text" id="modal-app-key" placeholder="e.g. 12345678-1234-1234-1234-123456789abc">
       </div>
       <div>
-        <label>App Secret</label>
+        <label for="modal-app-secret">App Secret</label>
         <input type="password" id="modal-app-secret" placeholder="••••••••••••••••••••••••••••••••">
         <div style="margin-top:4px;">
-          <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:0.75rem; text-transform:none;">
-            <input type="checkbox" style="width:auto;" onchange="document.getElementById('modal-app-secret').type = this.checked ? 'text' : 'password'"> Show Secret
+          <label for="modal-show-secret" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:0.75rem; text-transform:none;">
+            <input type="checkbox" id="modal-show-secret" style="width:auto;" onchange="document.getElementById('modal-app-secret').type = this.checked ? 'text' : 'password'"> Show Secret
           </label>
         </div>
       </div>
       <div class="actions" style="justify-content:flex-end; margin-top:8px;">
-        <button class="btn btn-outline" onclick="closeModal('creds-modal')">Cancel</button>
-        <button class="btn btn-primary" onclick="saveCredentialsFromModal()">Save Credentials</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('creds-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="saveCredentialsFromModal()">Save Credentials</button>
       </div>
     </div>
   </div>
@@ -1199,6 +1219,43 @@
         const freeMb = Math.round(data.system.memory_available_kb / 1024);
         setStat('ov-ram-uptime', `${freeMb} MB free • ${uptimeM}m uptime`);
 
+        if (data.storage) {
+          const emmcMounted = data.storage.emmc_data_mounted;
+          const dataFree = data.storage.data_free_mb || 0;
+          const dataTotal = data.storage.data_total_mb || 3323;
+          const rootFree = data.storage.rootfs_free_mb || 0;
+          const rootTotal = data.storage.rootfs_total_mb || 108;
+          const usedPct = dataTotal > 0 ? Math.round(((dataTotal - dataFree) / dataTotal) * 100) : 0;
+
+          if (emmcMounted) {
+            setStat('ov-emmc-storage', `${dataFree} MB free of ${dataTotal} MB (${usedPct}% used)`);
+            const hBadge = document.getElementById('header-emmc-badge');
+            if (hBadge) {
+              hBadge.innerText = `eMMC 4GB (${dataFree} MB Free)`;
+              hBadge.className = 'badge badge-online';
+            }
+            const mBtn = document.getElementById('btn-mount-emmc');
+            if (mBtn) {
+              mBtn.innerText = '✅ /data Mounted';
+              mBtn.disabled = true;
+            }
+          } else {
+            setStat('ov-emmc-storage', 'Unmounted (/dev/mmcblk0p19 - 3.5GB available)');
+            const hBadge = document.getElementById('header-emmc-badge');
+            if (hBadge) {
+              hBadge.innerText = 'eMMC Unmounted';
+              hBadge.className = 'badge badge-warning';
+            }
+            const mBtn = document.getElementById('btn-mount-emmc');
+            if (mBtn) {
+              mBtn.innerText = '💾 Mount /data';
+              mBtn.disabled = false;
+            }
+          }
+          const rootUsedPct = rootTotal > 0 ? Math.round(((rootTotal - rootFree) / rootTotal) * 100) : 0;
+          setStat('ov-rootfs-storage', `${rootFree} MB free of ${rootTotal} MB (${rootUsedPct}% used)`);
+        }
+
         const sinricBadge = document.getElementById('sinric-status-badge');
         if (sinricBadge) {
           sinricBadge.innerText = sinricOnline ? 'CONNECTED' : 'OFFLINE';
@@ -1266,6 +1323,21 @@
         document.getElementById('global-badge').innerText = 'Backend unreachable';
         document.getElementById('global-badge').className = 'badge badge-offline';
         log('Status poll failed: ' + err);
+      }
+    }
+
+    async function expandStorage() {
+      const btn = document.getElementById('btn-mount-emmc');
+      if (btn) btn.disabled = true;
+      showToast('Mounting 3.5GB eMMC storage partition (/data)...');
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=expand_storage');
+        const data = await res.json();
+        showToast(data.message || 'Storage expanded successfully (/data mounted)');
+        fetchStatus();
+      } catch (err) {
+        showToast('Storage expansion error: ' + err);
+        if (btn) btn.disabled = false;
       }
     }
 

@@ -25,6 +25,14 @@ case "$ACTION" in
         python3 /usr/sbin/hub_ctl status 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
         exit 0
         ;;
+    storage)
+        python3 /usr/sbin/hub_ctl storage 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        exit 0
+        ;;
+    expand_storage|mount_storage)
+        python3 /usr/sbin/hub_ctl expand-storage 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        exit 0
+        ;;
     restart_zigbee)
         /etc/init.d/ezsp-bridge restart >/dev/null 2>&1
         echo '{"success":true,"message":"Restarted ezsp-bridge service"}'
@@ -507,6 +515,18 @@ except Exception as e:
         [ -z "$IP_ETH" ] && IP_ETH=$(ip -4 addr show eth1 2>/dev/null | grep -o 'inet [0-9.]*' | awk '{print $2}')
         [ -z "$IP_ETH" ] && IP_ETH="Ready / Plug-in"
 
+        # eMMC Storage Status (4GB eMMC /dev/mmcblk0)
+        EMMC_MOUNTED="false"
+        EMMC_FREE_MB=0
+        EMMC_TOTAL_MB=0
+        if grep -q " /data " /proc/mounts 2>/dev/null; then
+            EMMC_MOUNTED="true"
+            EMMC_FREE_MB=$(df -m /data 2>/dev/null | tail -n1 | awk '{print $4}')
+            EMMC_TOTAL_MB=$(df -m /data 2>/dev/null | tail -n1 | awk '{print $2}')
+        fi
+        ROOTFS_FREE_MB=$(df -m / 2>/dev/null | tail -n1 | awk '{print $4}')
+        ROOTFS_TOTAL_MB=$(df -m / 2>/dev/null | tail -n1 | awk '{print $2}')
+
         cat <<EOF
 {
   "system": {
@@ -518,6 +538,14 @@ except Exception as e:
     "uplink_5g_ip": "$IP_5G",
     "uplink_5g_ssid": "$SSID_5G",
     "ethernet_wan_ip": "$IP_ETH"
+  },
+  "storage": {
+    "emmc_total_mb": 3817,
+    "emmc_data_mounted": $EMMC_MOUNTED,
+    "data_free_mb": ${EMMC_FREE_MB:-0},
+    "data_total_mb": ${EMMC_TOTAL_MB:-0},
+    "rootfs_free_mb": ${ROOTFS_FREE_MB:-0},
+    "rootfs_total_mb": ${ROOTFS_TOTAL_MB:-0}
   },
   "sinricpro": {
     "status": "$SINRIC_STATUS",

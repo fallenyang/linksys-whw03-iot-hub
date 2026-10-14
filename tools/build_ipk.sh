@@ -54,6 +54,9 @@ chmod 755 "$DATA_DIR/etc/init.d/ble-bridge"
 cp "$REPO_DIR/init.d/csr8811" "$DATA_DIR/etc/init.d/"
 chmod 755 "$DATA_DIR/etc/init.d/csr8811"
 
+cp "$REPO_DIR/init.d/iot-storage" "$DATA_DIR/etc/init.d/"
+chmod 755 "$DATA_DIR/etc/init.d/iot-storage"
+
 # Python daemons & firmware
 cp "$REPO_DIR/sinric_bridge/sinric_hub.py" "$DATA_DIR/root/"
 chmod 755 "$DATA_DIR/root/sinric_hub.py"
@@ -90,11 +93,22 @@ EOF
 
 cat << 'EOF' > "$CTRL_DIR/postinst"
 #!/bin/sh
+BOARD_ID="$(cat /tmp/sysinfo/board_name 2>/dev/null || cat /proc/device-tree/model 2>/dev/null || true)"
+case "$BOARD_ID" in
+    *whw03*|*WHW03*)
+        ;;
+    *)
+        echo "FATAL: linksys-iot-hub is strictly locked to Linksys Velop WHW03 V1 hardware. Aborting installation to prevent hardware damage." >&2
+        exit 1
+        ;;
+esac
+/etc/init.d/iot-storage enable
+/etc/init.d/iot-storage start 2>/dev/null || true
 /etc/init.d/csr8811 enable
 /etc/init.d/ezsp-bridge enable
 /etc/init.d/sinric-bridge enable
 /etc/init.d/ble-bridge enable
-/etc/init.d/uhttpd enable
+/etc/init.d/uhttpd enable 2>/dev/null || true
 /etc/init.d/csr8811 start 2>/dev/null || true
 /etc/init.d/ezsp-bridge start 2>/dev/null || true
 /etc/init.d/sinric-bridge start 2>/dev/null || true
@@ -177,7 +191,7 @@ cp "$REPO_DIR/package/luci-app-iot-hub/root/usr/share/luci/menu.d/luci-app-iot-h
 cp "$REPO_DIR/package/luci-app-iot-hub/root/usr/share/rpcd/acl.d/luci-app-iot-hub.json" "$BUNDLE_TMP/linksys-iot-hub/usr/share/rpcd/acl.d/"
 cp "$REPO_DIR/package/luci-app-iot-hub/htdocs/luci-static/resources/view/iot_hub/overview.js" "$BUNDLE_TMP/linksys-iot-hub/www/luci-static/resources/view/iot_hub/"
 
-(cd "$BUNDLE_TMP" && tar czf "$BUILD_DIR/linksys-iot-hub-v1.0.0-openwrt-universal.tar.gz" linksys-iot-hub)
+(cd "$BUNDLE_TMP" && tar czf "$BUILD_DIR/linksys-iot-hub-v1.0.0-whw03v1.tar.gz" linksys-iot-hub)
 rm -rf "$BUNDLE_TMP"
 
 echo "==> Packages created in $BUILD_DIR:"

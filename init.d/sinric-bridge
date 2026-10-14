@@ -6,7 +6,8 @@ STOP=10
 USE_PROCD=1
 
 PROG=/usr/bin/python3
-SCRIPT=/root/sinric_hub.py
+SCRIPT=/data/iot-hub/app/sinric_hub.py
+[ -f "$SCRIPT" ] || SCRIPT=/root/sinric_hub.py
 CONFIG=/etc/sinric_config.json
 
 start_service() {

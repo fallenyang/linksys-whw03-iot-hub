@@ -49,6 +49,7 @@ define Package/linksys-iot-hub/install
 	$(INSTALL_BIN) ../../init.d/sinric-bridge $(1)/etc/init.d/
 	$(INSTALL_BIN) ../../init.d/ble-bridge $(1)/etc/init.d/
 	$(INSTALL_BIN) ../../init.d/csr8811 $(1)/etc/init.d/
+	$(INSTALL_BIN) ../../init.d/iot-storage $(1)/etc/init.d/
 	$(INSTALL_DATA) ../../sinric_bridge/sinric_hub.py $(1)/root/
 	$(INSTALL_DATA) ../../sinric_bridge/zigbee_bridge.py $(1)/root/
 	$(INSTALL_DATA) ../../src/zigbee_coordinator.py $(1)/root/
@@ -61,11 +62,22 @@ endef
 define Package/linksys-iot-hub/postinst
 #!/bin/sh
 [ -n "$$IPKG_INSTROOT" ] || {
+	BOARD_ID="$$(cat /tmp/sysinfo/board_name 2>/dev/null || cat /proc/device-tree/model 2>/dev/null || true)"
+	case "$$BOARD_ID" in
+		*whw03*|*WHW03*)
+			;;
+		*)
+			echo "FATAL: linksys-iot-hub is strictly locked to Linksys Velop WHW03 V1 hardware. Aborting installation to prevent hardware damage." >&2
+			exit 1
+			;;
+	esac
+	/etc/init.d/iot-storage enable
+	/etc/init.d/iot-storage start 2>/dev/null || true
 	/etc/init.d/csr8811 enable
 	/etc/init.d/ezsp-bridge enable
 	/etc/init.d/sinric-bridge enable
 	/etc/init.d/ble-bridge enable
-	/etc/init.d/uhttpd enable
+	/etc/init.d/uhttpd enable 2>/dev/null || true
 	/etc/init.d/csr8811 start 2>/dev/null || true
 	/etc/init.d/ezsp-bridge start 2>/dev/null || true
 	/etc/init.d/sinric-bridge start 2>/dev/null || true

@@ -8,6 +8,11 @@ secrets.h
 *.crt
 id_rsa
 *.token
+sinric_config.json
+devices.json
+sinric_devices.json
+device_events.json
+*.log
 
 # Local build artifacts & toolchains
 build/

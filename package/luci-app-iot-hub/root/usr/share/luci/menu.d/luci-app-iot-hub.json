@@ -1,0 +1,12 @@
+{
+  "admin/services/iot_hub": {
+    "title": "IoT Hub Gateway",
+    "action": {
+      "type": "view",
+      "path": "iot_hub/overview"
+    },
+    "depends": {
+      "acl": ["luci-app-iot-hub"]
+    }
+  }
+}

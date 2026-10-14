@@ -59,33 +59,50 @@ ls -l /dev/spidev1.0
 
 ### 3. Step-by-Step Chip Flashing Commands
 
-1. **Copy the firmware image to the router**:
+1. **Ensure the firmware image is present on the router**:
+   *(Pre-bundled at `/root/ncp-fw/NCP_SPI_EM3581_678.ebl` in release images, or copy manually):*
    ```bash
    scp -O NCP_SPI_EM3581_678.ebl root@<ROUTER_IP>:/root/ncp-fw/
    ```
 
-2. **Stop running bridge daemons**:
+2. **Execute the Native Standalone C Flasher (Recommended - Zero Dependencies)**:
+   The pre-compiled native tool `/usr/sbin/em3581_btl_tool` talks directly to the Ember Standalone Bootloader (AN711 protocol) over SPI without requiring any chroot or vendor binaries:
    ```bash
-   ssh root@<ROUTER_IP>
-   killall -9 ezsp_spi_bridge 2>/dev/null || true
+   # Stop bridge daemon holding SPI
    /etc/init.d/ezsp-bridge stop 2>/dev/null || true
+   killall -9 ezsp_spi_bridge 2>/dev/null || true
+
+   # Flash firmware directly:
+   em3581_btl_tool flash /root/ncp-fw/NCP_SPI_EM3581_678.ebl
    ```
 
-3. **Execute the SPI Flash Utility**:
+   *(Alternatively, run `ezsp-spi-flash /root/ncp-fw/NCP_SPI_EM3581_678.ebl`, which automatically invokes `em3581_btl_tool` internally).*
+
+3. **Flashing Progress Output**:
+   ```
+   Loaded 151040 bytes from /root/ncp-fw/NCP_SPI_EM3581_678.ebl
+   ==> Resetting EM3581 into Standalone Bootloader (nWAKE low across nRESET)...
+   --> Querying Bootloader...
+   =========================================
+   EM3581 Standalone Bootloader Active!
+     Bootloader Version: 0x0100
+     Platform:           2
+     Micro:              17
+     Phy:                4
+   =========================================
+   ==> Flashing 1180 blocks (151040 bytes)...
+     Progress: 1180 / 1180 blocks (100%)
+   --> All data blocks written successfully!
+   --> Sending EOT (End of Transmission)...
+   --> EOT ACKed by bootloader!
+   ==> Resetting EM3581 into Application mode (nWAKE high across nRESET)...
+   ==> EM3581 firmware flash completed!
+   ```
+
+4. **Restart bridge services**:
    ```bash
-   ezsp-spi-flash /root/ncp-fw/NCP_SPI_EM3581_678.ebl
-   ```
-
-4. **Flashing Progress Output**:
-   ```
-   ==> board Linksys WHW03 (hardware revision 1): nWAKE=55 nCS=56
-   ==> transferring (do not interrupt once it reports a size)
-   Starting bootloader communications...
-   EBL upload: 100% complete
-   Flashing successful!
-   ==> checking the radio:
-   EmberZNet version: 6.7.8.0 build 373 (EZSP v8)
-   EUI64: 00:0D:6F:00:00:00:00:01
+   /etc/init.d/ezsp-bridge start
+   /etc/init.d/sinric-bridge start
    ```
 
 ---

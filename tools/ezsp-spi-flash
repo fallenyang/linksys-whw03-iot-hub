@@ -50,6 +50,21 @@ EOF
 
 [ -n "$IMAGE" ] || usage
 [ -f "$IMAGE" ] || { echo "no such image: $IMAGE" >&2; exit 1; }
+
+# Primary: Use native standalone C flasher (zero dependencies, no vendor rootfs required)
+if [ -x /usr/sbin/em3581_btl_tool ]; then
+	echo "==> Using native standalone C flasher: /usr/sbin/em3581_btl_tool"
+	echo "==> Stopping bridge daemons holding SPI /dev/spidev1.0..."
+	/etc/init.d/ezsp-bridge stop 2>/dev/null || true
+	killall -9 ezsp_spi_bridge 2>/dev/null || true
+	sleep 1
+	/usr/sbin/em3581_btl_tool flash "$IMAGE"
+	STATUS=$?
+	echo "==> Restoring ezsp-bridge service..."
+	/etc/init.d/ezsp-bridge start 2>/dev/null || true
+	exit $STATUS
+fi
+
 [ -f "$TARBALL" ] || { echo "missing $TARBALL -- see 'ezsp-spi-flash' with no arguments" >&2; exit 1; }
 
 teardown() {

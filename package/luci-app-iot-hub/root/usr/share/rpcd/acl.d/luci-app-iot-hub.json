@@ -1,0 +1,24 @@
+{
+  "luci-app-iot-hub": {
+    "description": "Grant access to IoT Hub management and RPC endpoints",
+    "read": {
+      "cgi-io": [ "exec" ],
+      "file": {
+        "/etc/sinric_config.json": [ "read" ],
+        "/etc/devices.json": [ "read" ],
+        "/tmp/sensor_state.json": [ "read" ],
+        "/tmp/device_events.json": [ "read" ]
+      },
+      "ubus": {
+        "service": [ "list" ]
+      }
+    },
+    "write": {
+      "cgi-io": [ "exec" ],
+      "file": {
+        "/etc/sinric_config.json": [ "write" ],
+        "/etc/devices.json": [ "write" ]
+      }
+    }
+  }
+}

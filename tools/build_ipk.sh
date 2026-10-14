@@ -141,5 +141,45 @@ echo "2.0" > "$LUCI_TMP/debian-binary"
 (cd "$LUCI_TMP" && tar czf "$BUILD_DIR/luci-app-iot-hub_1.0.0-1_all.ipk" ./debian-binary ./control.tar.gz ./data.tar.gz)
 rm -rf "$LUCI_TMP"
 
+echo "==> 4. Building universal OpenWrt v25+ (apk) & legacy package bundle..."
+BUNDLE_TMP="$(mktemp -d)"
+mkdir -p "$BUNDLE_TMP/linksys-iot-hub"
+# Copy all package contents and install script
+cp -a "$REPO_DIR/build/ezsp_spi_bridge" "$REPO_DIR/build/em3581_btl_tool" \
+      "$REPO_DIR/tools/hub_ctl" "$REPO_DIR/tools/switchbot_ctl.py" \
+      "$REPO_DIR/tools/ezsp-spi-flash" "$REPO_DIR/tools/install.sh" "$BUNDLE_TMP/linksys-iot-hub/"
+
+mkdir -p "$BUNDLE_TMP/linksys-iot-hub/usr/sbin" \
+         "$BUNDLE_TMP/linksys-iot-hub/etc/init.d" \
+         "$BUNDLE_TMP/linksys-iot-hub/root/ncp-fw" \
+         "$BUNDLE_TMP/linksys-iot-hub/www/cgi-bin" \
+         "$BUNDLE_TMP/linksys-iot-hub/etc" \
+         "$BUNDLE_TMP/linksys-iot-hub/usr/share/luci/menu.d" \
+         "$BUNDLE_TMP/linksys-iot-hub/usr/share/rpcd/acl.d" \
+         "$BUNDLE_TMP/linksys-iot-hub/www/luci-static/resources/view/iot_hub"
+
+mv "$BUNDLE_TMP/linksys-iot-hub/ezsp_spi_bridge" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
+mv "$BUNDLE_TMP/linksys-iot-hub/em3581_btl_tool" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
+mv "$BUNDLE_TMP/linksys-iot-hub/hub_ctl" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
+mv "$BUNDLE_TMP/linksys-iot-hub/switchbot_ctl.py" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/switchbot_ctl"
+mv "$BUNDLE_TMP/linksys-iot-hub/ezsp-spi-flash" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
+
+cp -a "$REPO_DIR/init.d/"* "$BUNDLE_TMP/linksys-iot-hub/etc/init.d/"
+cp -a "$REPO_DIR/sinric_bridge/sinric_hub.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
+cp -a "$REPO_DIR/sinric_bridge/zigbee_bridge.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
+cp -a "$REPO_DIR/src/zigbee_coordinator.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
+cp -a "$REPO_DIR/firmware/NCP_SPI_EM3581_678.ebl" "$BUNDLE_TMP/linksys-iot-hub/root/ncp-fw/"
+cp -a "$REPO_DIR/sinric_bridge/config.json.example" "$BUNDLE_TMP/linksys-iot-hub/etc/sinric_config.json.example"
+cp -a "$REPO_DIR/web/index.html" "$BUNDLE_TMP/linksys-iot-hub/www/"
+cp -a "$REPO_DIR/web/cgi-bin/api.cgi" "$BUNDLE_TMP/linksys-iot-hub/www/cgi-bin/"
+
+cp "$REPO_DIR/package/luci-app-iot-hub/root/usr/share/luci/menu.d/luci-app-iot-hub.json" "$BUNDLE_TMP/linksys-iot-hub/usr/share/luci/menu.d/"
+cp "$REPO_DIR/package/luci-app-iot-hub/root/usr/share/rpcd/acl.d/luci-app-iot-hub.json" "$BUNDLE_TMP/linksys-iot-hub/usr/share/rpcd/acl.d/"
+cp "$REPO_DIR/package/luci-app-iot-hub/htdocs/luci-static/resources/view/iot_hub/overview.js" "$BUNDLE_TMP/linksys-iot-hub/www/luci-static/resources/view/iot_hub/"
+
+(cd "$BUNDLE_TMP" && tar czf "$BUILD_DIR/linksys-iot-hub-v1.0.0-openwrt-universal.tar.gz" linksys-iot-hub)
+rm -rf "$BUNDLE_TMP"
+
 echo "==> Packages created in $BUILD_DIR:"
-ls -lh "$BUILD_DIR"/*.ipk
+ls -lh "$BUILD_DIR"/*
+

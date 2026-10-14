@@ -27,23 +27,25 @@ jobs:
           zig cc -target arm-linux-musleabihf -O2 -s -static -Isrc src/gpio.c src/spi.c src/config.c src/board.c tools/em3581_btl_tool.c -o build/em3581_btl_tool
           file build/*
 
-      - name: Build Standalone OpenWrt IPK Packages
+      - name: Build Standalone OpenWrt Packages (apk & ipk)
         run: |
           chmod +x tools/build_ipk.sh
           ./tools/build_ipk.sh
-          ls -lh build/packages/*.ipk
+          ls -lh build/packages/*
 
       - name: Upload Binaries Artifact
         uses: actions/upload-artifact@v4
         with:
           name: bridge-binaries
-          path: build/*
+          path: |
+            build/ezsp_spi_bridge
+            build/em3581_btl_tool
 
-      - name: Upload Standalone IPK Packages Artifact
+      - name: Upload Standalone Packages (apk & ipk) Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-ipk-packages
-          path: build/packages/*.ipk
+          name: openwrt-packages-apk-and-ipk
+          path: build/packages/*
 
   build-openwrt-imagebuilder:
     name: Assemble Linksys WHW03 Firmware Image

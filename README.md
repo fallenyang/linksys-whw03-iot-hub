@@ -103,36 +103,15 @@ The SwitchBot Motion Sensor (`WoSensor`) broadcasts encrypted and unencrypted te
 
 ## 3.3 Zigbee 3.0 Coordinator (EM3581 / EZSP v8)
 
-The Zigbee side uses the EM3581 NCP over SPI, exposed to userspace as a TCP EZSP
-socket by the `ezsp_spi_bridge` daemon (port `8888`). A standalone coordinator
-(`src/zigbee_coordinator.py`, using [`bellows`](https://github.com/zigpy/bellows))
-forms the network and pairs Zigbee 3.0 devices without Home Assistant or a full
-zigpy stack.
+The Zigbee subsystem uses the onboard Silicon Labs EM3581 NCP over SPI, exposed to userspace as an ASH-over-TCP bridge by `/usr/sbin/ezsp_spi_bridge` on port `8888`. The coordinator daemon (`sinric_bridge/zigbee_bridge.py`, using [`bellows`](https://github.com/zigpy/bellows)) forms and maintains a persistent Zigbee 3.0 mesh without requiring Home Assistant or heavy middleware.
 
-### Operational notes (hard-won)
+### Operational Invariants & Architecture Fixes
 
-- **Trust Center policies must be applied _after_ `formNetwork`/`networkInit`.**
-  `formNetwork` resets the NCP's volatile (RAM-only) TC policies. Setting them
-  beforehand produces a silent failure mode: the NCP accepts MAC/NWK association
-  (`JOIN_INDICATION` increments) but the Trust Center phase stalls, the child is
-  evicted (`CHILD_REMOVED` increments), and no `trustCenterJoinHandler` reaches the
-  host. Re-apply the policies after the network is up, and on every renewal cycle.
-- **Permit standard well-known-key joins with `ALLOW_JOINS | ALLOW_UNSECURED_REJOINS`.**
-  Do **not** add `JOINS_USE_INSTALL_CODE_KEY` unless the devices actually carry
-  install codes — including it makes the NCP refuse even the MAC association of a
-  well-known-key device (it only beacon-requests and never associates).
-- **Resume, don't re-form.** On restart, if `networkState() == JOINED_NETWORK`, call
-  `networkInit(NETWORK_INIT_NO_OPTIONS)` to restore the NVRAM-stored NWK key, TC link
-  key, and child table. Re-forming generates a fresh random network key and orphans
-  every joined device.
-- **The wildcard transient link key** (`FF:FF:FF:FF:FF:FF:FF:FF` → `ZigBeeAlliance09`)
-  is re-added on every permit, mirroring bellows' own `pre_permit()`. The reported
-  `remainingTimeSeconds = 0` for a wildcard entry is expected on this NCP.
-- **Only one EZSP host may connect to the bridge at a time.** The SPI bridge is a
-  single TCP client; a second client tears down the first session.
-
-`tools/permit_probe.py` is a diagnostic probe for verifying transient-key storage and
-watching MAC/APS counters live during a permit-join window.
+- **Network Persistence Across Restarts:** The bridge maintains the active coordinator network, encryption frame counters, and child tables across host daemon restarts by avoiding hardware NCP power cycling on ASH RST frames. Reconnecting immediately re-attaches to the live network (`EmberNetworkStatus.JOINED_NETWORK`).
+- **Dynamic EZSP v8 Framing & Callback Queuing:** The bridge automatically negotiates and locks to EZSP v8 (16-bit Frame IDs). Non-callback standard command replies (`0x0000..0x000F` including `noCallbacks 0x0007`) are filtered, preventing callback polling loops and connection resets.
+- **Application Endpoint Registration:** Application Endpoint 1 is registered automatically on coordinator bring-up across standard ZCL clusters (`0x0000` Basic, `0x0006` On/Off, `0x0008` Level Control, `0x0012` Multistate Input, `0x0402` Temperature, `0x0405` Humidity, `0x0406` Motion, `0x0500` IAS Zone). This guarantees the NCP APS layer routes incoming unicast reports directly to the host rather than discarding them.
+- **Trust Center Policy Timing:** TC policies (`ALLOW_JOINS | ALLOW_UNSECURED_REJOINS`) and the wildcard transient link key (`FF:FF:FF:FF:FF:FF:FF:FF` → `ZigBeeAlliance09`) are applied immediately following network initialization and refreshed on pairing windows.
+- **Sleepy End Device Rejoining:** Battery-powered devices (such as Third Reality buttons and contact sensors) perform secured rejoins (`STANDARD_SECURITY_SECURED_REJOIN`) using the persistent deterministic network key, immediately mapping to their child table slot upon wake-up.
 
 ---
 
@@ -158,37 +137,57 @@ in the Activity Log):
 
 `SinricHubBridge.sign_message()` implements the byte-exact envelope.
 
-### Zigbee → Sinric mapping
+### Zigbee → Sinric Mapping
 
-One Sinric virtual device is created per Zigbee device (dashboard side); the bridge
-maps Zigbee clusters to Sinric actions:
+The gateway pairs Zigbee devices, registers them to virtual Sinric Pro cloud endpoints, and translates incoming ZCL frames:
 
-| Zigbee cluster | Sinric device | Event action | Value |
+| Zigbee Cluster | Sinric Device Type | Event Action | Value & Behavior |
 | :--- | :--- | :--- | :--- |
-| `0x0406` Occupancy (PIR) | Motion Sensor | `motion` | `{"state":"detected"\|"notDetected"}` |
-| `0x0500` IAS Zone (contact) | Contact Sensor | `setContactState` | `{"state":"open"\|"closed"}` |
+| `0x0012` Multistate / `0x0006` On/Off | Smart Button | `setSmartButtonState` | `{"state": "singlePress" \| "doublePress" \| "longPress"}` |
+| `0x0006` On/Off (Single Click) | Doorbell / Button | `DoorbellPress` | `{"state": "pressed"}` (for Alexa chime announcements) |
+| `0x0006` On/Off | Switch / Light | `setPowerState` | `{"state": "On" \| "Off"}` (toggle on physical clicks) |
+| `0x0406` Occupancy (PIR) | Motion Sensor | `motion` | `{"state": "detected" \| "notDetected"}` (change-only debounce) |
+| `0x0500` IAS Zone (contact) | Contact Sensor | `setContactState` | `{"state": "open" \| "closed"}` |
 | `0x0402` Temperature | Temperature Sensor | `currentTemperature` | `{"temperature": <°C>}` |
-| `0x0405` Humidity | — | `currentHumidity` | `{"humidity": <%>}` |
-| `0x0006` On/Off | Switch / Light | `setPowerState` | `{"state":"On"\|"Off"}` |
-| `0x0008` Level | Dimmable | `setPowerLevel` | `{"powerLevel": <0-100>}` |
-| `0x0B04` Electrical | Power Sensor | `powerUsage` | `{"power": <W>}` |
+| `0x0405` Humidity | Humidity Sensor | `currentHumidity` | `{"humidity": <%>}` |
+| `0x0008` Level Control | Dimmable Light | `setPowerLevel` | `{"powerLevel": <0-100>}` |
+| `0x0B04` Electrical Measurement| Power Sensor | `powerUsage` | `{"power": <W>}` |
 
-Config: a Zigbee device is a normal entry with `"protocol": "zigbee"` and an `ieee`:
+#### Third Reality Smart Button (3RSB22BZ) Decoding
+- **Single Click:** Decoded from `0x0012` (`PresentValue = 1`) or `0x0006` (`cmd = 1`), dispatches `singlePress` and `DoorbellPress`.
+- **Double Click:** Decoded from `0x0012` (`PresentValue = 2`), dispatches `doublePress`.
+- **Long Press / Hold:** Decoded from `0x0012` (`PresentValue = 0` or `3`) and `0x0008`, dispatches `longPress`. Release frames (`PresentValue = 255`) are safely ignored.
+
+#### Dedicated Device Configuration (`/etc/devices.json`)
+Devices are managed independently from cloud credentials in `/etc/devices.json` (editable via Web GUI, CLI `hub_ctl`, or JSON file directly):
 
 ```json
-{ "name": "Hallway Motion", "type": "motion",
-  "sinric_id": "YOUR_SINRIC_ID", "protocol": "zigbee",
-  "ieee": "aa:bb:cc:dd:ee:ff" }
+[
+  {
+    "name": "Living Room Bot",
+    "type": "switch",
+    "sinric_id": "YOUR_SWITCH_ID",
+    "protocol": "ble",
+    "mac": "aa:bb:cc:dd:ee:01"
+  },
+  {
+    "name": "Hallway Motion",
+    "type": "motion",
+    "sinric_id": "YOUR_MOTION_ID",
+    "protocol": "ble",
+    "mac": "aa:bb:cc:dd:ee:02"
+  },
+  {
+    "name": "Hallway Button",
+    "type": "button",
+    "sinric_id": "YOUR_BUTTON_ID",
+    "protocol": "zigbee",
+    "ieee": "00:12:4b:00:23:45:67:89"
+  }
+]
 ```
 
-> **Platform limits (official):** Sinric's motion/contact capabilities map to Alexa
-> and the Sinric app/portal; **Google Home does not support motion/contact nouns**.
-> Switch/light/temperature do map to Google.
-
-> **Network persistence caveat:** on this EM3581 firmware, `formNetwork` does not
-> appear to persist to NVRAM (`networkInit` reports no stored network after a reboot),
-> so the Zigbee bridge currently only attaches when a network is already up. Persisting
-> the network (or re-forming on boot) is a known follow-up.
+> **Platform limits (official):** Sinric's motion and contact capabilities map natively to Alexa and the Sinric app/portal; **Google Home does not support motion/contact nouns**. Switch, light, and temperature capabilities map to both Alexa and Google Home.
 
 ---
 
@@ -239,58 +238,71 @@ Config: a Zigbee device is a normal entry with `"protocol": "zigbee"` and an `ie
 - **Web GUI:** Available directly on port 80: `http://<device-ip>/` (default gateway
   `http://192.168.0.1/`, or the current Wi-Fi STA IP). The dashboard is a single
   self-contained `index.html` with no external CDN dependencies.
-  - **Overview:** System status, dual WAN IP, RAM/CPU metrics, coordinator badges.
+  - **Overview:** System status, radio co-processor health, coordinator badges, memory/CPU load, and active pairing mode countdown.
+  - **Pairing Mode (WPS Button + Web UI):**
+    - One-click pairing mode (180s/300s window) via Web GUI or physical WPS push button on the router base.
+    - Front panel tri-color LED animation: **breathing blue/green** while pairing is active, returning to **solid blue** when idle/operational.
+    - Auto-discovery modal displaying newly detected Zigbee and BLE devices with one-click registration.
+  - **Device Management Tab:**
+    - Dedicated interactive CRUD interface for managing `/etc/devices.json`.
+    - Add, edit, or delete devices with instant Sinric Pro WebSocket re-synchronization without taking down the Zigbee network.
+  - **Device Activity & Events Feed (replacing raw syslog):**
+    - Real-time event log with rich status icons (`🔘 Smart Button`, `🚨 Motion Detected`, `💤 Motion Cleared`, `🤖 SwitchBot Action`, `☁️ Cloud Sync`).
+    - Exact timestamps, protocol tags (BLE / Zigbee / Cloud), payload parameters, and one-click log export/clear.
   - **Bluetooth & SwitchBot:**
-    - Live paired list with real-time motion indicators (**`🚨 MOTION DETECTED`** / **`💤 CLEAR / IDLE`**).
-    - Battery percentage, ambient light levels, and last-seen timestamps.
-    - One-click trigger buttons: **⚡ Press**, **Turn ON**, **Turn OFF**.
-    - Manual device pairing and live BLE scan.
-  - **Zigbee 3.0:** Network permit-join, device mapping, EZSP v8 bridge status.
-  - **Sinric Pro Cloud:** Config editor and bridge daemon status.
-  - Responsive layout, reduced-motion support, and loading/empty/error states.
-- **REST API (`/cgi-bin/api.cgi`):**
-  - `?action=status`: Full system and subsystem health metrics.
-  - `?action=ble_paired`: Active paired devices with live sensor telemetry.
+    - Real-time battery %, light levels, and motion status.
+    - Manual actuation: **⚡ Press**, **Turn ON**, **Turn OFF**.
+- **REST API (`/cgi-bin/api.cgi`) & IPC Socket (`/var/run/sinric_hub.sock`):**
+  - `?action=status`: Comprehensive coordinator, BLE, Zigbee child table, and memory metrics.
+  - `?action=pair&duration=180`: Trigger pairing window with LED feedback.
+  - `?action=events`: Retrieve real-time structured device events from `/tmp/device_events.json`.
+  - `?action=devices_get / devices_save`: Dynamic CRUD for `/etc/devices.json`.
   - `?action=ble_trigger&mac=<MAC>&cmd=press`: Execute motor arm actuation.
-  - `?action=ble_scan`: Discover nearby BLE peripherals.
-  - `?action=zigbee_devices`: Zigbee node/child listing.
-  - `?action=permit_join`: Open a Zigbee pairing window.
+- **CLI Management Utility (`/usr/bin/hub_ctl`):**
+  ```sh
+  hub_ctl status         # Inspect paired children, counters, and pairing state
+  hub_ctl pair 180       # Open 180-second Zigbee pairing window
+  hub_ctl pair stop      # Close pairing window immediately
+  hub_ctl events         # View real-time device activity log
+  hub_ctl devices        # View registered devices in JSON
+  ```
 
 ---
 
 ## 6. Installation & Configuration
 
-1. Copy configuration template:
-   ```sh
-   cp /etc/sinric_config.json.example /etc/sinric_config.json
-   ```
-2. Insert your Sinric Pro credentials and device IDs:
+1. **Cloud Credentials (`/etc/sinric_config.json`):**
    ```json
    {
      "sinricpro": {
        "app_key": "YOUR_APP_KEY",
        "app_secret": "YOUR_APP_SECRET"
-     },
-     "devices": [
-       {
-         "name": "Living Room Bot",
-         "type": "switch",
-         "sinric_id": "YOUR_SWITCH_ID",
-         "protocol": "ble",
-         "mac": "AA:BB:CC:DD:EE:01"
-       },
-       {
-         "name": "Hallway Motion",
-         "type": "motion",
-         "sinric_id": "YOUR_MOTION_ID",
-         "protocol": "ble",
-         "mac": "AA:BB:CC:DD:EE:02"
-       }
-     ]
+     }
    }
    ```
-3. Restart the cloud bridge:
+2. **Device Registration (`/etc/devices.json`):**
+   Populate via the Web GUI **Devices** tab, `hub_ctl`, or direct JSON edit:
+   ```json
+   [
+     {
+       "name": "Hallway Button",
+       "type": "button",
+       "sinric_id": "YOUR_BUTTON_ID",
+       "protocol": "zigbee",
+       "ieee": "00:12:4b:00:23:45:67:89"
+     },
+     {
+       "name": "Hallway Motion",
+       "type": "motion",
+       "sinric_id": "YOUR_MOTION_ID",
+       "protocol": "ble",
+       "mac": "aa:bb:cc:dd:ee:02"
+     }
+   ]
+   ```
+3. Restart the IoT gateway services:
    ```sh
+   /etc/init.d/ezsp-bridge restart
    /etc/init.d/sinric-bridge restart
    ```
 

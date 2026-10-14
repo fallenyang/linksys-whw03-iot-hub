@@ -36,6 +36,7 @@ CONFIG_PATH = os.environ.get("SINRIC_CONFIG", "/etc/sinric_config.json")
 SENSOR_STATE_FILE = "/tmp/sensor_state.json"
 IPC_SOCKET_PATH = "/tmp/sinric_hub.sock"
 DEVICES_PATH = os.environ.get("SINRIC_DEVICES", "/etc/sinric_devices.json")
+EVENTS_FILE = "/tmp/device_events.json"
 
 # Minimum seconds between motion events for one device. Sinric Pro rate-limits
 # sensor events (documented as 1 per 60 s) and explicitly warns against spamming;
@@ -105,6 +106,80 @@ def load_config():
     return cfg
 
 
+class DeviceEventLogger:
+    """Logger for structured device events, persisted to /tmp/device_events.json."""
+
+    MAX_EVENTS = 200
+
+    def __init__(self, storage_path=EVENTS_FILE):
+        self.storage_path = storage_path
+        self.events = []
+        self._load_events()
+
+    def _load_events(self):
+        if os.path.exists(self.storage_path):
+            try:
+                with open(self.storage_path, "r") as f:
+                    data = json.load(f)
+                    if isinstance(data, list):
+                        self.events = data[: self.MAX_EVENTS]
+            except (OSError, ValueError, json.JSONDecodeError):
+                self.events = []
+
+    def _save_events(self):
+        try:
+            tmp = self.storage_path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.events, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.storage_path)
+        except OSError as e:
+            logger.warning(f"Failed to save device events: {e}")
+
+    def log(
+        self,
+        device_name: str,
+        device_id: str,
+        protocol: str,
+        event_type: str,
+        title: str,
+        detail: str = "",
+        status: str = "info",
+        icon: str = "📝",
+        metadata: dict | None = None,
+    ):
+        now = time.time()
+        evt = {
+            "id": f"evt_{int(now)}_{len(self.events) + 1}",
+            "timestamp": time.strftime("%H:%M:%S", time.localtime(now)),
+            "date": time.strftime("%Y-%m-%d", time.localtime(now)),
+            "time_epoch": int(now),
+            "device_name": device_name,
+            "device_id": device_id,
+            "protocol": protocol,
+            "event_type": event_type,
+            "icon": icon,
+            "title": title,
+            "detail": detail,
+            "status": status,
+            "metadata": metadata or {},
+        }
+        self.events.insert(0, evt)
+        if len(self.events) > self.MAX_EVENTS:
+            self.events = self.events[: self.MAX_EVENTS]
+        self._save_events()
+        logger.info(f"[{protocol.upper()}] {title} ({device_name}): {detail}")
+        return evt
+
+    def get_events(self):
+        return list(self.events)
+
+    def clear(self):
+        self.events = []
+        self._save_events()
+
+
 class SinricHubBridge:
     def __init__(self, config):
         self.config = config
@@ -116,6 +191,19 @@ class SinricHubBridge:
         self.ws = None
         self.last_motion_state = {}
         self.last_motion_time = {}
+        self.event_logger = DeviceEventLogger()
+
+    def find_device_name(self, device_id_or_addr):
+        """Lookup friendly name and protocol from configured devices."""
+        key = str(device_id_or_addr).strip().lower()
+        for d in self.devices:
+            if (
+                d.get("sinric_id", "").strip().lower() == key
+                or (d.get("ieee") or "").strip().lower() == key
+                or (d.get("mac") or "").strip().lower() == key
+            ):
+                return d.get("name", "Device"), d.get("protocol", "iot")
+        return device_id_or_addr, "iot"
 
     def save_sensor_state(self, mac, is_motion, battery, light):
         try:
@@ -148,6 +236,17 @@ class SinricHubBridge:
         logger.info(
             f"[Bot] BLE command dispatched for {mac} (Action: {action}, Exit: {proc.returncode})"
         )
+        dev_name, _ = self.find_device_name(mac)
+        self.event_logger.log(
+            device_name=dev_name,
+            device_id=mac,
+            protocol="ble",
+            event_type="bot_action",
+            title=f"SwitchBot Bot ({action.upper()})",
+            detail=f"Dispatched BLE command to actuator {mac} (Exit code: {proc.returncode})",
+            icon="🤖",
+            status="success" if proc.returncode == 0 else "error",
+        )
 
     def sign_message(self, payload):
         """Serialize the payload ONCE, HMAC those exact bytes, and splice them
@@ -177,6 +276,54 @@ class SinricHubBridge:
 
     async def send_sensor_event(self, device_id, action, value):
         """Send an arbitrary Sinric Pro sensor event (device -> cloud)."""
+        dev_name, proto = self.find_device_name(device_id)
+        if action == "DoorbellPress":
+            self.event_logger.log(
+                device_name=dev_name,
+                device_id=device_id,
+                protocol="zigbee",
+                event_type="button_press",
+                title="Doorbell Button Pressed",
+                detail="Physical button click detected. Dispatched DoorbellPress to Alexa / Google Home.",
+                icon="🔔",
+                status="success",
+            )
+        elif action == "motion":
+            is_motion = value.get("state") == "detected"
+            if is_motion:
+                self.event_logger.log(
+                    device_name=dev_name,
+                    device_id=device_id,
+                    protocol=proto,
+                    event_type="motion_detected",
+                    title="Motion Detected",
+                    detail="PIR motion sensed. Dispatched motion event to Alexa & Google Home.",
+                    icon="🚨",
+                    status="warning",
+                )
+            else:
+                self.event_logger.log(
+                    device_name=dev_name,
+                    device_id=device_id,
+                    protocol=proto,
+                    event_type="motion_cleared",
+                    title="Motion Cleared / Idle",
+                    detail="Sensor area clear. Idle state synced to cloud.",
+                    icon="💤",
+                    status="info",
+                )
+        else:
+            self.event_logger.log(
+                device_name=dev_name,
+                device_id=device_id,
+                protocol=proto,
+                event_type="sensor_update",
+                title=f"Sensor Report ({action})",
+                detail=f"Reported telemetry: {value}",
+                icon="📊",
+                status="info",
+            )
+
         if not self.ws:
             logger.warning(f"Cannot send {action} event: WebSocket is offline")
             return
@@ -221,6 +368,18 @@ class SinricHubBridge:
 
             if action == "setPowerState":
                 state = value.get("state") == "On"
+                dev_name, _ = self.find_device_name(device_id)
+                state_str = "Turn ON" if state else "Turn OFF"
+                self.event_logger.log(
+                    device_name=dev_name,
+                    device_id=device_id,
+                    protocol="cloud",
+                    event_type="voice_command",
+                    title=f"Voice Assistant ({state_str})",
+                    detail=f"Received setPowerState ({'On' if state else 'Off'}) from Alexa/Google Home.",
+                    icon="🗣️",
+                    status="success",
+                )
                 for dev in self.devices:
                     if (
                         dev.get("sinric_id") == device_id
@@ -424,10 +583,36 @@ class SinricHubBridge:
     def _on_device_joined(self, dev_info):
         logger.info(f"[Pairing] New device joined! Triggering success LED: {dev_info}")
         asyncio.create_task(self.flash_led_success())
+        ieee = dev_info.get("ieee", "unknown")
+        dev_name, _ = self.find_device_name(ieee)
+        if dev_name == ieee:
+            dev_name = f"Zigbee Device ({ieee})"
+        node_id_str = f"0x{dev_info.get('node_id', 0):04X}"
+        self.event_logger.log(
+            device_name=dev_name,
+            device_id=ieee,
+            protocol="zigbee",
+            event_type="device_joined",
+            title="Zigbee Device Joined",
+            detail=f"Device {ieee} (NodeId {node_id_str}) joined network.",
+            icon="🎉",
+            status="success",
+            metadata=dev_info,
+        )
 
     def _on_permit_expired(self):
         logger.info("[Pairing] Permit window expired. Restoring normal LED.")
         self.set_led_normal()
+        self.event_logger.log(
+            device_name="Hub Coordinator",
+            device_id="coordinator",
+            protocol="zigbee",
+            event_type="pairing_expired",
+            title="Zigbee Pairing Window Closed",
+            detail="Permit-join window expired. Network closed to new joining devices.",
+            icon="🔒",
+            status="info",
+        )
 
     @staticmethod
     def _atomic_json_dump(path: str, data: object):
@@ -493,6 +678,16 @@ class SinricHubBridge:
                 if self.zigbee:
                     await self.zigbee.open_permit_join(duration)
                 self.set_led_pairing()
+                self.event_logger.log(
+                    device_name="Hub Coordinator",
+                    device_id="coordinator",
+                    protocol="zigbee",
+                    event_type="pairing_opened",
+                    title="Zigbee Pairing Window Opened",
+                    detail=f"Permit-join mode enabled for {duration} seconds.",
+                    icon="📡",
+                    status="info",
+                )
                 resp["permit_remaining"] = (
                     self.zigbee.permit_remaining if self.zigbee else duration
                 )
@@ -502,6 +697,16 @@ class SinricHubBridge:
                 if self.zigbee:
                     await self.zigbee.close_permit_join()
                 self.set_led_normal()
+                self.event_logger.log(
+                    device_name="Hub Coordinator",
+                    device_id="coordinator",
+                    protocol="zigbee",
+                    event_type="pairing_closed",
+                    title="Zigbee Pairing Closed",
+                    detail="Pairing mode manually closed.",
+                    icon="🔒",
+                    status="info",
+                )
                 resp["permit_remaining"] = 0
                 resp["message"] = "Pairing mode closed"
 
@@ -510,12 +715,32 @@ class SinricHubBridge:
                 if self.zigbee and self.zigbee.permit_remaining > 0:
                     await self.zigbee.close_permit_join()
                     self.set_led_normal()
+                    self.event_logger.log(
+                        device_name="Hub Coordinator",
+                        device_id="coordinator",
+                        protocol="zigbee",
+                        event_type="pairing_closed",
+                        title="Zigbee Pairing Closed",
+                        detail="Pairing mode manually closed via button toggle.",
+                        icon="🔒",
+                        status="info",
+                    )
                     resp["permit_remaining"] = 0
                     resp["message"] = "Pairing mode closed"
                 else:
                     if self.zigbee:
                         await self.zigbee.open_permit_join(duration)
                     self.set_led_pairing()
+                    self.event_logger.log(
+                        device_name="Hub Coordinator",
+                        device_id="coordinator",
+                        protocol="zigbee",
+                        event_type="pairing_opened",
+                        title="Zigbee Pairing Window Opened",
+                        detail=f"Permit-join mode toggled for {duration} seconds.",
+                        icon="📡",
+                        status="info",
+                    )
                     resp["permit_remaining"] = (
                         self.zigbee.permit_remaining if self.zigbee else duration
                     )
@@ -612,6 +837,14 @@ class SinricHubBridge:
                     self.zigbee.discovered_devices.clear()
                 resp["message"] = "Discovered devices cleared"
 
+            elif cmd in ("get_events", "get_device_events", "events"):
+                resp["events"] = self.event_logger.get_events()
+
+            elif cmd in ("clear_events", "clear_device_events"):
+                self.event_logger.clear()
+                resp["events"] = []
+                resp["message"] = "Device events cleared"
+
             else:
                 resp = {"success": False, "error": f"Unknown command: {cmd}"}
 
@@ -671,12 +904,32 @@ class SinricHubBridge:
                 ) as ws:
                     self.ws = ws
                     logger.info("Connected to Sinric Pro Cloud!")
+                    self.event_logger.log(
+                        device_name="Sinric Pro Bridge",
+                        device_id="cloud",
+                        protocol="cloud",
+                        event_type="cloud_connected",
+                        title="Sinric Pro Cloud Connected",
+                        detail=f"Connected to Sinric Pro WebSocket gateway ({len(self.devices)} devices registered).",
+                        icon="☁️",
+                        status="success",
+                    )
                     while self.running:
                         msg = await ws.recv()
                         await self.handle_message(ws, msg)
             except Exception as e:
                 self.ws = None
                 logger.warning(f"Connection lost: {e}. Retrying in 10 seconds...")
+                self.event_logger.log(
+                    device_name="Sinric Pro Bridge",
+                    device_id="cloud",
+                    protocol="cloud",
+                    event_type="cloud_disconnected",
+                    title="Sinric Pro Cloud Disconnected",
+                    detail=f"Connection lost: {e}. Retrying in 10s...",
+                    icon="⚠️",
+                    status="warning",
+                )
                 await asyncio.sleep(10)
 
 

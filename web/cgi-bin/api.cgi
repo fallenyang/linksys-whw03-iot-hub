@@ -424,6 +424,32 @@ print(json.dumps(aps))
         fi
         exit 0
         ;;
+    get_events|device_events)
+        python3 /usr/sbin/hub_ctl events 2>/dev/null || python3 -c "
+import json
+try:
+    with open('/tmp/device_events.json') as f:
+        print(json.dumps({'success': True, 'events': json.load(f)}))
+except FileNotFoundError:
+    print('{\"success\": true, \"events\": []}')
+except Exception as e:
+    print(json.dumps({'success': False, 'error': str(e)}))
+"
+        exit 0
+        ;;
+    clear_events)
+        python3 /usr/sbin/hub_ctl clear-events 2>/dev/null || python3 -c "
+import json, os
+try:
+    with open('/tmp/device_events.json.tmp', 'w') as f:
+        f.write('[]')
+    os.replace('/tmp/device_events.json.tmp', '/tmp/device_events.json')
+    print('{\"success\": true, \"events\": [], \"message\": \"Events cleared\"}')
+except Exception as e:
+    print(json.dumps({'success': False, 'error': str(e)}))
+"
+        exit 0
+        ;;
     get_logs)
         LOGS=$(logread -l 50 2>/dev/null | tail -n 50 | python3 -c "import sys, json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))")
         [ -z "$LOGS" ] && LOGS='["IoT Hub System Running normally", "Sinric Pro WebSocket Active", "EZSP v8 Bridge connected on port 8888", "CSR8811 Bluetooth Radio Ready"]'

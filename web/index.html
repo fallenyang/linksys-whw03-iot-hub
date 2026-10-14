@@ -327,6 +327,71 @@
       line-height: 1.4;
     }
 
+    .event-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .event-card:hover {
+      background: var(--card-hover);
+      border-color: rgba(56,189,248,0.25);
+    }
+
+    .event-icon-box {
+      font-size: 1.35rem;
+      width: 40px;
+      height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface-raised);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .event-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .event-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .event-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      color: var(--text);
+    }
+
+    .event-time {
+      font-size: 0.74rem;
+      font-family: monospace;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .event-detail {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
     .table-wrap {
       overflow-x: auto;
       border: 1px solid var(--border);
@@ -581,7 +646,7 @@
       <button class="tab-btn" onclick="switchTab('tab-zigbee', this)">⚡ Zigbee Network</button>
       <button class="tab-btn" onclick="switchTab('tab-sinric', this)">☁️ Sinric Pro Cloud</button>
       <button class="tab-btn" onclick="switchTab('tab-network', this)">🌐 Wi-Fi &amp; Uplinks</button>
-      <button class="tab-btn" onclick="switchTab('tab-logs', this)">📋 Logs &amp; Services</button>
+      <button class="tab-btn" onclick="switchTab('tab-logs', this)">📜 Device Activity</button>
     </div>
 
     <!-- TAB 1: OVERVIEW -->
@@ -894,25 +959,61 @@
       </div>
     </div>
 
-    <!-- TAB 6: LOGS & SERVICES -->
+    <!-- TAB 6: DEVICE ACTIVITY & EVENTS -->
     <div id="tab-logs" class="tab-content">
       <div class="card">
         <div class="card-title">
-          <span>📋 System &amp; Daemon Diagnostic Console</span>
+          <span>📜 Device Activity &amp; Event Stream</span>
           <div class="actions">
-            <button class="btn btn-outline btn-sm" onclick="loadLogs()">Fetch Logs</button>
-            <button class="btn btn-outline btn-sm" onclick="clearLog()">Clear</button>
+            <button class="btn btn-outline btn-sm" onclick="loadEvents()">🔄 Refresh</button>
+            <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearEvents()">🗑️ Clear Log</button>
           </div>
         </div>
-        <pre id="console-log">Connecting to Linksys WHW03 IoT Hub…</pre>
+        <p style="font-size:0.86rem; color:var(--text-muted); margin:0;">
+          Live real-time feed of Zigbee button clicks, BLE sensor telemetry, actuator commands, and Sinric Pro voice events.
+        </p>
 
-        <h3 style="font-size:0.82rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Subsystem Daemon Control</h3>
-        <div class="actions">
-          <button class="btn btn-outline" onclick="restartZigbee()">Restart ezsp_spi_bridge</button>
-          <button class="btn btn-outline" onclick="restartSinric()">Restart sinric_hub</button>
-          <button class="btn btn-outline" onclick="initBle()">Restart Bluetooth Radio</button>
-          <button class="btn btn-outline" onclick="triggerWebRestart()">Restart uhttpd Web Server</button>
+        <!-- Filter Bar & Live Indicator -->
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; background:var(--surface-raised); padding:8px 14px; border-radius:var(--radius); border:1px solid var(--border);">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;" id="event-filter-btns">
+            <button class="btn btn-sm btn-primary" id="btn-flt-all" onclick="setEventFilter('all')">All Events</button>
+            <button class="btn btn-sm btn-outline" id="btn-flt-zigbee" onclick="setEventFilter('zigbee')">⚡ Zigbee</button>
+            <button class="btn btn-sm btn-outline" id="btn-flt-ble" onclick="setEventFilter('ble')">📱 Bluetooth</button>
+            <button class="btn btn-sm btn-outline" id="btn-flt-cloud" onclick="setEventFilter('cloud')">☁️ Cloud</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="badge badge-online" style="font-size:0.68rem;">🟢 Live Stream</span>
+            <span id="event-count-badge" class="badge badge-primary" style="font-size:0.68rem;">0 events</span>
+          </div>
         </div>
+
+        <!-- Live Event Stream Feed -->
+        <div id="events-container" style="display:flex; flex-direction:column; gap:8px; min-height:160px;">
+          <div class="state-msg">Loading device events…</div>
+        </div>
+
+        <!-- Subsystem Daemon Controls (Advanced) -->
+        <details style="margin-top:12px; background:var(--surface-raised); border-radius:var(--radius); padding:12px 16px; border:1px solid var(--border);">
+          <summary style="cursor:pointer; font-size:0.8rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">
+            🛠️ Subsystem Daemon Management &amp; Diagnostics
+          </summary>
+          <div style="margin-top:12px; display:flex; flex-direction:column; gap:12px;">
+            <div class="actions">
+              <button class="btn btn-outline btn-sm" onclick="restartZigbee()">Restart ezsp_spi_bridge</button>
+              <button class="btn btn-outline btn-sm" onclick="restartSinric()">Restart sinric_hub</button>
+              <button class="btn btn-outline btn-sm" onclick="initBle()">Restart Bluetooth Radio</button>
+              <button class="btn btn-outline btn-sm" onclick="triggerWebRestart()">Restart uhttpd Web Server</button>
+            </div>
+            <details style="margin-top:6px;">
+              <summary style="cursor:pointer; font-size:0.75rem; color:var(--text-muted);">View Raw OpenWrt Syslog (logread)</summary>
+              <pre id="console-log" style="margin-top:8px; max-height:200px; font-size:0.75rem;">Connecting to Linksys WHW03 IoT Hub…</pre>
+              <div class="actions" style="margin-top:6px;">
+                <button class="btn btn-outline btn-sm" onclick="loadLogs()">Fetch Syslog</button>
+                <button class="btn btn-outline btn-sm" onclick="clearLog()">Clear Syslog View</button>
+              </div>
+            </details>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -1004,10 +1105,15 @@
 
     function log(msg) {
       const time = new Date().toLocaleTimeString();
-      logEl.innerText = `[${time}] ${msg}\n` + logEl.innerText;
+      if (logEl) {
+        logEl.innerText = `[${time}] ${msg}\n` + logEl.innerText;
+      }
+      console.log(`[${time}] ${msg}`);
     }
 
-    function clearLog() { logEl.innerText = ""; }
+    function clearLog() {
+      if (logEl) logEl.innerText = "";
+    }
 
     function showToast(msg) {
       const t = document.getElementById('toast');
@@ -1030,6 +1136,7 @@
       if (tabId === 'tab-ble') loadPairedBle();
       if (tabId === 'tab-zigbee') loadZigbeeDevices();
       if (tabId === 'tab-sinric') { loadDevices(); loadCredentials(); }
+      if (tabId === 'tab-logs') loadEvents();
     }
 
     function setStat(id, value, animate = true) {
@@ -1149,6 +1256,10 @@
             }
           })
           .catch(() => {});
+
+        if (document.getElementById('tab-logs')?.classList.contains('active')) {
+          loadEvents();
+        }
 
         statusLoaded = true;
       } catch (err) {
@@ -1826,12 +1937,127 @@
       }
     }
 
+    // Device Activity & Event Feed Subsystem
+    let allEvents = [];
+    let currentEventFilter = 'all';
+
+    function setEventFilter(proto) {
+      currentEventFilter = proto;
+      ['all', 'zigbee', 'ble', 'cloud'].forEach(p => {
+        const btn = document.getElementById(`btn-flt-${p}`);
+        if (btn) {
+          if (p === proto) {
+            btn.className = 'btn btn-sm btn-primary';
+          } else {
+            btn.className = 'btn btn-sm btn-outline';
+          }
+        }
+      });
+      renderEventsList();
+    }
+
+    async function loadEvents() {
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?get_events');
+        const data = await res.json();
+        allEvents = data.events || [];
+        renderEventsList();
+      } catch (e) {
+        const container = document.getElementById('events-container');
+        if (container && allEvents.length === 0) {
+          renderEmpty(container, 'Failed to fetch device events: ' + e, 'error');
+        }
+      }
+    }
+
+    async function clearEvents() {
+      if (!confirm('Clear all logged device activity events?')) return;
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?clear_events');
+        await res.json();
+        allEvents = [];
+        renderEventsList();
+        showToast('Device activity log cleared');
+      } catch (e) {
+        showToast('Error clearing events: ' + e);
+      }
+    }
+
+    function renderEventsList() {
+      const container = document.getElementById('events-container');
+      const countBadge = document.getElementById('event-count-badge');
+      if (!container) return;
+
+      const filtered = allEvents.filter(evt => {
+        if (currentEventFilter === 'all') return true;
+        return (evt.protocol || '').toLowerCase() === currentEventFilter;
+      });
+
+      if (countBadge) {
+        countBadge.innerText = `${filtered.length} of ${allEvents.length} events`;
+      }
+
+      if (filtered.length === 0) {
+        const filterLabel = currentEventFilter === 'all' ? '' : ` (${currentEventFilter.toUpperCase()})`;
+        renderEmpty(
+          container,
+          `No device events logged yet${filterLabel}. Press a Zigbee button, trigger motion on the PIR sensor, or send a voice command to see real-time events here.`
+        );
+        return;
+      }
+
+      container.innerHTML = filtered.map(evt => {
+        const proto = (evt.protocol || 'iot').toLowerCase();
+        let borderCol = 'var(--border)';
+        let protoBadgeCls = 'badge-primary';
+        let protoText = 'IOT';
+
+        if (proto === 'zigbee') {
+          borderCol = '#f59e0b';
+          protoBadgeCls = 'badge-warning';
+          protoText = '⚡ ZIGBEE';
+        } else if (proto === 'ble') {
+          borderCol = '#0284c7';
+          protoBadgeCls = 'badge-primary';
+          protoText = '📱 BLE';
+        } else if (proto === 'cloud') {
+          borderCol = '#10b981';
+          protoBadgeCls = 'badge-online';
+          protoText = '☁️ CLOUD';
+        }
+
+        const icon = evt.icon || '📝';
+        const title = evt.title || evt.event_type || 'Device Event';
+        const devName = evt.device_name || evt.device_id || 'Device';
+        const detail = evt.detail || '';
+        const timeStr = evt.timestamp || '';
+        const dateStr = evt.date || '';
+
+        return `
+          <div class="event-card" style="border-left: 3px solid ${borderCol};">
+            <div class="event-icon-box">${icon}</div>
+            <div class="event-body">
+              <div class="event-header">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span class="event-title">${title}</span>
+                  <span class="badge ${protoBadgeCls}">${protoText}</span>
+                  <span style="font-weight:600; font-size:0.8rem; color:var(--text);">${devName}</span>
+                </div>
+                <div class="event-time">${dateStr ? dateStr + ' ' : ''}${timeStr}</div>
+              </div>
+              ${detail ? `<div class="event-detail">${detail}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     // Logs Subsystem
     async function loadLogs() {
       try {
         const res = await fetch('/cgi-bin/api.cgi?get_logs');
         const data = await res.json();
-        logEl.innerText = (data.logs || []).join('\n');
+        if (logEl) logEl.innerText = (data.logs || []).join('\n');
       } catch (e) { log('Error fetching logs: ' + e); }
     }
 
@@ -1848,6 +2074,7 @@
     loadPairedBle();
     loadZigbeeDevices();
     scanBle();
+    loadEvents();
     setInterval(fetchStatus, 3000);
   </script>
 </body>

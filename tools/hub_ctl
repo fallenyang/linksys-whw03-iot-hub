@@ -55,6 +55,10 @@ Device Configuration Commands:
   delete-device <id>       Remove a device by Sinric ID, IEEE, or MAC address
   credentials              Get current Sinric Pro cloud credentials
   save-credentials <k> <s> Save Sinric Pro App Key and App Secret
+
+Activity & Event Log Commands:
+  events                   List recent device activity and events (/tmp/device_events.json)
+  clear-events             Clear device activity and event log
 """
     )
 
@@ -142,6 +146,14 @@ def main():
                 "sinricpro": {"app_key": key, "app_secret": sec},
             }
         )
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("events", "get-events", "activity", "device-events"):
+        res = send_command({"cmd": "get_events"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("clear-events", "clearevents"):
+        res = send_command({"cmd": "clear_events"})
         print(json.dumps(res, indent=2))
 
     else:

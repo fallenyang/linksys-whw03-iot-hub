@@ -154,7 +154,9 @@ def classify_button_action(cluster: int, payload: bytes) -> tuple[str, str] | No
             return ("single", "Single Click")
         elif val == 2:
             return ("double", "Double Click")
-        elif val == 3:
+        elif val in (0, 3):
+            # Third Reality 3RSB22BZ sends PresentValue=0 for long press hold (3 on other vendors);
+            # 255 (0x00FF) is sent on release and is ignored.
             return ("long", "Long Press")
         return None
     elif cluster == 0x0006:
@@ -162,6 +164,9 @@ def classify_button_action(cluster: int, payload: bytes) -> tuple[str, str] | No
         if cmd in ("on", "off", "toggle"):
             return ("single", "Single Click")
         return None
+    elif cluster == 0x0008:
+        # Third Reality buttons send Level Control (0x0008) alongside long press hold
+        return ("long", "Long Press")
     return None
 
 
@@ -673,11 +678,12 @@ class ZigbeeBridge:
         # Switch devices map to setPowerState toggle.
         if dev.get("type") in ("button", "switch", "doorbell") and cluster in (
             0x0006,
+            0x0008,
             0x0012,
         ):
             dev_key = dev.get("ieee", str(nwk))
 
-            if cluster == 0x0012:
+            if cluster in (0x0008, 0x0012):
                 # Cancel any pending 0x0006 fallback timer for this device
                 pending = self._pending_button_tasks.pop(dev_key, None)
                 if pending and not pending.done():

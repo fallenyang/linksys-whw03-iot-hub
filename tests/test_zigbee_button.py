@@ -24,11 +24,30 @@ class TestZigbeeButtonDecoding(unittest.TestCase):
         self.assertEqual(action, ("double", "Double Click"))
 
     def test_multistate_input_long_press(self):
-        # Wire payload: 08 86 0a 55 00 21 03 00
+        # Vendor standard: PresentValue 3
         payload = bytes.fromhex("08860a5500210300")
         self.assertEqual(parse_multistate_input(payload), 3)
         action = classify_button_action(0x0012, payload)
         self.assertEqual(action, ("long", "Long Press"))
+
+    def test_third_reality_long_press_hold_and_release(self):
+        # Third Reality 3RSB22BZ wire payload for hold: PresentValue = 0x0000 (0)
+        payload_hold = bytes.fromhex("08220a5500210000")
+        self.assertEqual(parse_multistate_input(payload_hold), 0)
+        self.assertEqual(
+            classify_button_action(0x0012, payload_hold), ("long", "Long Press")
+        )
+
+        # Third Reality 3RSB22BZ wire payload for level control: cluster 0x0008
+        payload_lvl = bytes.fromhex("08230a00002000")
+        self.assertEqual(
+            classify_button_action(0x0008, payload_lvl), ("long", "Long Press")
+        )
+
+        # Third Reality 3RSB22BZ wire payload for release: PresentValue = 0x00FF (255)
+        payload_release = bytes.fromhex("08240a550021ff00")
+        self.assertEqual(parse_multistate_input(payload_release), 255)
+        self.assertIsNone(classify_button_action(0x0012, payload_release))
 
     def test_multistate_input_uint8(self):
         # Data type 0x20 (uint8)

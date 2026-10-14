@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-bridge-binary:
-    name: Cross-Compile ezsp_spi_bridge (ARMv7 musl)
+    name: Cross-Compile C Daemons (ARMv7 musl)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -20,17 +20,18 @@ jobs:
         with:
           version: 0.13.0
 
-      - name: Build Static Binary
+      - name: Build Static Binaries
         run: |
           mkdir -p build
           zig cc -target arm-linux-musleabihf -O2 -s -static src/*.c -o build/ezsp_spi_bridge
-          file build/ezsp_spi_bridge
+          zig cc -target arm-linux-musleabihf -O2 -s -static -Isrc src/gpio.c src/spi.c src/config.c src/board.c tools/em3581_btl_tool.c -o build/em3581_btl_tool
+          file build/*
 
-      - name: Upload Bridge Binary Artifact
+      - name: Upload Binaries Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ezsp_spi_bridge
-          path: build/ezsp_spi_bridge
+          name: bridge-binaries
+          path: build/*
 
   build-openwrt-imagebuilder:
     name: Assemble Linksys WHW03 Firmware Image
@@ -40,18 +41,22 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Download Bridge Binary
+      - name: Download Bridge Binaries
         uses: actions/download-artifact@v4
         with:
-          name: ezsp_spi_bridge
+          name: bridge-binaries
           path: files/usr/sbin/
 
       - name: Prepare Custom Rootfs Overlay
         run: |
-          mkdir -p files/usr/sbin files/etc/init.d files/etc/uci-defaults files/root/ncp-fw files/www/cgi-bin
+          mkdir -p files/usr/sbin files/etc/init.d files/etc/uci-defaults files/root/ncp-fw files/www/cgi-bin files/etc
           chmod +x files/usr/sbin/ezsp_spi_bridge
+          chmod +x files/usr/sbin/em3581_btl_tool
+
           cp tools/ezsp-spi-flash files/usr/sbin/
           chmod +x files/usr/sbin/ezsp-spi-flash
+          cp tools/hub_ctl files/usr/sbin/
+          chmod +x files/usr/sbin/hub_ctl
           cp tools/switchbot_ctl.py files/usr/sbin/switchbot_ctl
           chmod +x files/usr/sbin/switchbot_ctl
 
@@ -61,8 +66,13 @@ jobs:
           chmod +x files/etc/init.d/sinric-bridge
           cp init.d/ble-bridge files/etc/init.d/
           chmod +x files/etc/init.d/ble-bridge
+          cp init.d/csr8811 files/etc/init.d/
+          chmod +x files/etc/init.d/csr8811
 
           cp sinric_bridge/sinric_hub.py files/root/
+          cp sinric_bridge/zigbee_bridge.py files/root/
+          cp src/zigbee_coordinator.py files/root/
+          cp sinric_bridge/config.json.example files/etc/sinric_config.json.example
           [ -f firmware/NCP_SPI_EM3581_678.ebl ] && cp firmware/NCP_SPI_EM3581_678.ebl files/root/ncp-fw/ || true
 
           cp web/index.html files/www/
@@ -71,6 +81,7 @@ jobs:
 
           cat << 'EOF' > files/etc/uci-defaults/99-iot-hub
           #!/bin/sh
+          /etc/init.d/csr8811 enable
           /etc/init.d/ezsp-bridge enable
           /etc/init.d/sinric-bridge enable
           /etc/init.d/ble-bridge enable
@@ -91,11 +102,13 @@ jobs:
         run: |
           cd ib-dir
           make image PROFILE="linksys_whw03" \
-            PACKAGES="uhttpd bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev python3 python3-pip python3-websockets -dnsmasq" \
+            PACKAGES="uhttpd bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev python3 python3-pip python3-websockets python3-asyncio python3-sqlite3 python3-openssl -dnsmasq" \
             FILES="../files"
 
-      - name: Archive Assembled Firmware
+      - name: Archive Assembled Firmware & NCP Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linksys-whw03-iot-hub-firmware
-          path: ib-dir/bin/targets/ipq40xx/generic/*linksys_whw03*
+          path: |
+            ib-dir/bin/targets/ipq40xx/generic/*linksys_whw03*
+            firmware/NCP_SPI_EM3581_678.ebl

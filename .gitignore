@@ -24,6 +24,7 @@ bin/
 ib-dir/
 *.tar.*
 *.ebl
+!firmware/NCP_SPI_EM3581_678.ebl
 *.bin
 
 # Operating System & IDEs

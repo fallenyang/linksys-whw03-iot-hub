@@ -517,6 +517,13 @@ class ZigbeeBridge:
             f"cmd={zcl_cmd} payload={message.hex()} lqi={lqi} rssi={rssi}"
         )
         dev = self._resolve_device(nwk, None)
+        if not dev and len(self.zigbee_devices) == 1:
+            dev = self.zigbee_devices[0]
+            self._by_nwk[nwk] = dev
+            log.info(
+                f"[Zigbee] auto-bound configured Zigbee device '{dev.get('name')}' to 0x{nwk:04x}"
+            )
+
         # Without a device mapping we can still log the raw report for discovery.
         if not dev:
             suggested_type = "sensor"
@@ -541,21 +548,37 @@ class ZigbeeBridge:
 
         # Zigbee buttons (e.g. Third Reality 3RSB22BZ) send either an On/Off
         # command (0x0006) or a Multistate Input report (0x0012) per click.
-        # Sinric has no "button" template; a click maps to a Doorbell press.
-        if dev.get("type") == "button" and cluster in (0x0006, 0x0012):
-            # A single physical click can produce several ZCL frames; debounce
-            # so one click == one Sinric event.
+        # Buttons map to DoorbellPress; Switch devices map to setPowerState toggle.
+        if dev.get("type") in ("button", "switch", "doorbell") and cluster in (
+            0x0006,
+            0x0012,
+        ):
             key = ("btn", dev.get("ieee", str(nwk)))
             now = time.monotonic()
-            if now - self._last_state.get(key, 0.0) < 2.0:
+            if now - self._last_state.get(key, 0.0) < 1.0:
                 return
             self._last_state[key] = now
-            log.info(
-                f"[Zigbee] {dev.get('name', nwk)} button press -> Sinric DoorbellPress"
-            )
-            await self.send_sinric_event(
-                dev["sinric_id"], "DoorbellPress", {"state": "pressed"}
-            )
+
+            if dev.get("type") == "switch":
+                cur_state = self._last_state.get(
+                    ("pwr", dev.get("ieee", str(nwk))), False
+                )
+                new_state = not cur_state
+                self._last_state[("pwr", dev.get("ieee", str(nwk)))] = new_state
+                st_str = "On" if new_state else "Off"
+                log.info(
+                    f"[Zigbee] {dev.get('name', nwk)} button toggle -> Sinric setPowerState ({st_str})"
+                )
+                await self.send_sinric_event(
+                    dev["sinric_id"], "setPowerState", {"state": st_str}
+                )
+            else:
+                log.info(
+                    f"[Zigbee] {dev.get('name', nwk)} button press -> Sinric DoorbellPress"
+                )
+                await self.send_sinric_event(
+                    dev["sinric_id"], "DoorbellPress", {"state": "pressed"}
+                )
             return
 
         mapping = ZIGBEE_CLUSTER_MAP.get(cluster)

@@ -355,11 +355,26 @@ class SinricHubBridge:
     async def handle_message(self, ws, message_str):
         try:
             msg = json.loads(message_str)
+            if list(msg.keys()) == ["timestamp"]:
+                return
+
+            header = msg.get("header", {})
+            if "responseFor" in header:
+                resp_for = header.get("responseFor")
+                payload = msg.get("payload", {})
+                success = payload.get("success")
+                msg_txt = payload.get("message", "")
+                logger.info(
+                    f"[SinricPro] Response for {resp_for}: success={success} {msg_txt}"
+                )
+                return
+
             action = msg.get("action")
             device_id = msg.get("payload", {}).get("deviceId")
             value = msg.get("payload", {}).get("value", {})
 
             if not action and not device_id:
+                logger.debug(f"[SinricPro] Unhandled message from cloud: {message_str}")
                 return
 
             logger.info(
@@ -792,6 +807,7 @@ class SinricHubBridge:
                     if proto == "zigbee" and self.zigbee:
                         self.zigbee.add_device_mapping(new_dev)
                     self.persist_devices()
+                    asyncio.create_task(self.reconnect_cloud())
                     resp["devices"] = self.devices
                     resp["message"] = f"Device '{name}' saved successfully"
                 else:
@@ -810,6 +826,7 @@ class SinricHubBridge:
                 ]
                 if len(self.devices) < before_len:
                     self.persist_devices()
+                    asyncio.create_task(self.reconnect_cloud())
                     resp["devices"] = self.devices
                     resp["message"] = "Device removed successfully"
                 else:
@@ -827,6 +844,7 @@ class SinricHubBridge:
                 key = creds.get("app_key", "").strip()
                 sec = creds.get("app_secret", "").strip()
                 if key and sec and self.persist_credentials(key, sec):
+                    asyncio.create_task(self.reconnect_cloud())
                     resp["message"] = "Credentials saved"
                 else:
                     resp["success"] = False
@@ -858,14 +876,19 @@ class SinricHubBridge:
             writer.close()
             await writer.wait_closed()
 
+    async def reconnect_cloud(self):
+        """Signal WebSocket connection to close and reconnect with updated deviceids."""
+        if self.ws:
+            try:
+                logger.info(
+                    "[SinricPro] Reconnecting cloud to apply device/credential updates..."
+                )
+                await self.ws.close()
+            except (OSError, RuntimeError) as e:
+                logger.debug(f"[SinricPro] WS close during reconnect: {e}")
+
     async def run(self):
         import websockets
-
-        headers = {
-            "appkey": self.app_key,
-            "deviceids": ";".join([d["sinric_id"] for d in self.devices]),
-            "platform": "OpenWrt-IPQ4019",
-        }
 
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False
@@ -898,19 +921,33 @@ class SinricHubBridge:
 
         while self.running:
             try:
-                logger.info(f"Connecting to Sinric Pro Cloud ({self.ws_url})...")
+                device_ids = [
+                    d["sinric_id"].strip()
+                    for d in self.devices
+                    if d.get("sinric_id") and d["sinric_id"].strip()
+                ]
+                headers = {
+                    "appkey": self.app_key,
+                    "deviceids": ";".join(device_ids),
+                    "platform": "OpenWrt-IPQ4019",
+                }
+                logger.info(
+                    f"Connecting to Sinric Pro Cloud ({self.ws_url}) with {len(device_ids)} devices..."
+                )
                 async with websockets.connect(
                     self.ws_url, extra_headers=headers, ssl=ssl_ctx
                 ) as ws:
                     self.ws = ws
-                    logger.info("Connected to Sinric Pro Cloud!")
+                    logger.info(
+                        f"Connected to Sinric Pro Cloud! ({len(device_ids)} devices registered)"
+                    )
                     self.event_logger.log(
                         device_name="Sinric Pro Bridge",
                         device_id="cloud",
                         protocol="cloud",
                         event_type="cloud_connected",
                         title="Sinric Pro Cloud Connected",
-                        detail=f"Connected to Sinric Pro WebSocket gateway ({len(self.devices)} devices registered).",
+                        detail=f"Connected to Sinric Pro WebSocket gateway ({len(device_ids)} devices registered).",
                         icon="☁️",
                         status="success",
                     )
@@ -919,18 +956,18 @@ class SinricHubBridge:
                         await self.handle_message(ws, msg)
             except Exception as e:
                 self.ws = None
-                logger.warning(f"Connection lost: {e}. Retrying in 10 seconds...")
+                logger.warning(f"Connection lost: {e}. Retrying in 5 seconds...")
                 self.event_logger.log(
                     device_name="Sinric Pro Bridge",
                     device_id="cloud",
                     protocol="cloud",
                     event_type="cloud_disconnected",
                     title="Sinric Pro Cloud Disconnected",
-                    detail=f"Connection lost: {e}. Retrying in 10s...",
+                    detail=f"Connection lost: {e}. Retrying in 5s...",
                     icon="⚠️",
                     status="warning",
                 )
-                await asyncio.sleep(10)
+                await asyncio.sleep(5)
 
 
 def main():

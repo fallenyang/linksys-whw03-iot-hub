@@ -345,7 +345,110 @@ em3581_btl_tool flash /root/ncp-fw/NCP_SPI_EM3581_678.ebl
 
 ---
 
-## 7. Project Structure
+## 4. Local SQLite Event History & Analytics
+
+With over 3 GB of persistent storage mounted on the eMMC partition (`/data`), device activity logs are saved into a high-performance, persistent SQLite database:
+- **Database Path:** `/data/iot-hub/data/events.sqlite`
+- **Schema:** Table `events` indexed on `time_epoch`, `protocol`, and `device_id`.
+- **Automatic Pruning:** SQLite automatically caps at 10,000 events, pruning the oldest entries while keeping query operations instantaneous.
+- **Backward Compatibility:** Simultaneously updates in-memory cache and atomic JSON mirror (`/tmp/device_events.json`) for legacy scripts.
+- **Query & Statistics API:**
+  ```sh
+  hub_ctl events                     # Return recent device activity
+  hub_ctl event-stats                # Breakdown of events by protocol and status
+  ```
+
+---
+
+## 5. Embedded Local Mosquitto Broker & Home Assistant Bridge
+
+A standalone Mosquitto MQTT broker (`mosquitto-nossl`) runs directly on the WHW03 (`127.0.0.1:1883`) with persistent storage at `/data/opt/mosquitto/`:
+- **Dual-Stack Decoupling:** Even if internet backhaul drops, all sensor events (motion, button clicks, contact state) stream locally in real-time over MQTT. Sinric Pro continues bridging to Alexa and Google Home whenever cloud connectivity is active.
+- **Topic Hierarchy:**
+  - `iot-hub/events`: Real-time JSON stream of all system and device events.
+  - `iot-hub/ble/<mac>/state`: SwitchBot Bot, Motion, and Contact sensor live telemetry.
+  - `iot-hub/zigbee/<ieee>/state`: Zigbee button clicks, doorbell triggers, switch states.
+  - `iot-hub/ble/<mac>/set`: Control actuators locally (`{"state": true}` or `{"action": "press"}`).
+  - `iot-hub/permit_join`: Remotely toggle Zigbee pairing window (`{"duration": 180}`).
+- **Home Assistant Auto-Discovery:**
+  The gateway automatically publishes Home Assistant MQTT Discovery topics (`homeassistant/switch/...`, `homeassistant/binary_sensor/...`, `homeassistant/sensor/...`) on startup. External Home Assistant instances automatically discover every paired SwitchBot and Zigbee device with zero YAML configuration.
+
+---
+
+## 6. Multi-Gesture Physical WPS Button Integration
+
+The physical WPS button on the Linksys Velop WHW03 is intercepted by `/etc/rc.wps/10-iot-wps`, transforming it into an intuitive multi-gesture hardware controller:
+
+| Gesture Duration | Action Triggered | Indicator LED Behavior |
+| :--- | :--- | :--- |
+| **Short Click (< 3s)** | Toggle Zigbee Pairing Window (180s) | Breathing blue LED pulsing during active pairing window |
+| **Medium Hold (3s - 7s)** | Trigger BLE Peripheral Re-scan & Cache Refresh | Rapid blinking blue LED for 3s |
+| **Long Hold (>= 8s)** | Soft Restart of IoT Daemons (`ezsp-bridge` + `sinric-bridge`) | Solid red LED for 2s, transitioning back to solid blue |
+
+---
+
+## 7. Automated Daily Configuration Snapshots & One-Click Restore
+
+To safeguard pairing tables, security tokens, and network configurations:
+- **Automated Cron Schedule:** Runs automatically every morning at 03:00 AM (`0 3 * * * /usr/sbin/hub_ctl backup`).
+- **Archive Path:** `/data/backup/snapshot_YYYYMMDD_HHMMSS.tar.gz`.
+- **Protected Manifest:**
+  - Sinric Pro cloud tokens (`/etc/sinric_config.json`, `/etc/sinric_devices.json`)
+  - Persistent SQLite database (`/data/iot-hub/data/events.sqlite`)
+  - Zigbee binding & child tables (`/root/zigbee.db`)
+  - OpenWrt wireless & network configuration (`/etc/config/wireless`, `/etc/config/network`)
+- **Rolling Retention:** Automatically maintains the latest 14 snapshots, pruning older backups.
+- **Path Traversal Security:** Restore operations validate all archive members against a strict whitelist before extraction.
+- **CLI Commands:**
+  ```sh
+  hub_ctl backup                     # Generate snapshot immediately
+  hub_ctl list-backups               # View available archives and sizes
+  hub_ctl restore <filename>         # Safe restore & automatic service reload
+  ```
+- **WebGUI Integration:** Create snapshots and perform one-click restores directly from the *Device Activity* dashboard tab.
+
+---
+
+## 8. Hybrid Home Assistant & Voice Control Architecture
+
+For users wondering how to integrate Home Assistant without losing Alexa and Google Home voice control:
+
+```
+[ Alexa / Google Home ]
+          │ (Free Cloud Voice Skills)
+          ▼
+   [ Sinric Pro Cloud ]
+          │ (WebSocket wss://ws.sinric.pro)
+          ▼
+┌────────────────────────────────────────────────────────┐
+│             Linksys Velop WHW03 IoT Hub                │
+│                                                        │
+│  ┌────────────────────┐      ┌──────────────────────┐  │
+│  │  Silicon Labs NCP  │      │ Qualcomm CSR8811 BLE │  │
+│  │   Zigbee 3.0       │      │  SwitchBot / Sensors │  │
+│  └─────────┬──────────┘      └──────────┬───────────┘  │
+│            └────────────┬───────────────┘              │
+│                         ▼                              │
+│              Local Mosquitto Broker                    │
+│             (Port 1883 / HA Discovery)                 │
+└─────────────────────────┬──────────────────────────────┘
+                          │ (Local LAN MQTT)
+                          ▼
+            [ Home Assistant Instance ]
+           (Dashboards, Complex Automations)
+```
+
+### Why this Hybrid Approach Wins:
+1. **Zero Monthly Cloud Cost:** Home Assistant's official voice integration normally requires **Nabu Casa ($6.50/month)** or a complex AWS Lambda / DuckDNS / SSL setup. With this architecture, the WHW03 uses **Sinric Pro** for voice control (100% free), bridging voice commands directly into local hardware and local MQTT.
+2. **Instant Local Home Assistant Sync:** Home Assistant connects to the WHW03's local Mosquitto broker (`192.168.x.x:1883`) via MQTT Integration. All devices are auto-discovered immediately.
+3. **True Two-Way Synchronization:**
+   - Speak to Alexa: *"Alexa, turn on Living Room Bot"* $\rightarrow$ Sinric Pro dispatches to WHW03 $\rightarrow$ WHW03 actuates BLE bot $\rightarrow$ WHW03 publishes state to local MQTT $\rightarrow$ Home Assistant dashboard updates in real time.
+   - Click in Home Assistant: HA toggles switch $\rightarrow$ MQTT message received on `iot-hub/ble/.../set` $\rightarrow$ WHW03 actuates BLE bot $\rightarrow$ WHW03 syncs state back to Sinric Pro $\rightarrow$ Alexa knows the device is ON!
+4. **Offline Resilience:** If internet drops, Home Assistant continues controlling all Zigbee and BLE devices locally over MQTT with zero interruptions.
+
+---
+
+## 9. Project Structure
 
 ```
 linksys-iot-hub/

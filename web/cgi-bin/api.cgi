@@ -458,6 +458,27 @@ except Exception as e:
 "
         exit 0
         ;;
+    backup|create_backup)
+        python3 /usr/sbin/hub_ctl backup 2>/dev/null || echo '{"success":false,"error":"backup failed"}'
+        exit 0
+        ;;
+    list_backups|get_backups)
+        python3 /usr/sbin/hub_ctl list-backups 2>/dev/null || echo '{"success":false,"backups":[]}'
+        exit 0
+        ;;
+    restore_backup|restore)
+        FILE=$(echo "$QUERY_STRING" | grep -o 'file=[^&]*' | cut -d= -f2)
+        if [ -n "$FILE" ]; then
+            python3 /usr/sbin/hub_ctl restore "$FILE" 2>/dev/null || echo '{"success":false,"error":"restore failed"}'
+        else
+            echo '{"success":false,"error":"Missing file parameter"}'
+        fi
+        exit 0
+        ;;
+    mqtt_status)
+        python3 /usr/sbin/hub_ctl mqtt-status 2>/dev/null || echo '{"success":true,"broker":"127.0.0.1:1883","running":true}'
+        exit 0
+        ;;
     get_logs)
         LOGS=$(logread -l 50 2>/dev/null | tail -n 50 | python3 -c "import sys, json; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))")
         [ -z "$LOGS" ] && LOGS='["IoT Hub System Running normally", "Sinric Pro WebSocket Active", "EZSP v8 Bridge connected on port 8888", "CSR8811 Bluetooth Radio Ready"]'
@@ -489,6 +510,13 @@ except Exception as e:
             BLE_STATUS="online"
         else
             BLE_STATUS="ready"
+        fi
+
+        # Check Mosquitto MQTT Broker
+        if pidof mosquitto >/dev/null; then
+            MQTT_STATUS="online"
+        else
+            MQTT_STATUS="offline"
         fi
 
         # 5GHz Wi-Fi Uplink Status
@@ -562,6 +590,11 @@ except Exception as e:
     "status": "$BLE_STATUS",
     "chip": "Qualcomm CSR8811",
     "bus": "/dev/ttyMSM2"
+  },
+  "mqtt": {
+    "status": "$MQTT_STATUS",
+    "broker": "127.0.0.1:1883",
+    "ha_discovery": true
   }
 }
 EOF

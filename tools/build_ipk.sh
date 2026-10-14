@@ -57,6 +57,11 @@ chmod 755 "$DATA_DIR/etc/init.d/csr8811"
 cp "$REPO_DIR/init.d/iot-storage" "$DATA_DIR/etc/init.d/"
 chmod 755 "$DATA_DIR/etc/init.d/iot-storage"
 
+# Physical WPS button multi-gesture handler
+mkdir -p "$DATA_DIR/etc/rc.wps"
+cp "$REPO_DIR/tools/wps_button_handler.sh" "$DATA_DIR/etc/rc.wps/10-iot-wps"
+chmod 755 "$DATA_DIR/etc/rc.wps/10-iot-wps"
+
 # Python daemons & firmware
 cp "$REPO_DIR/sinric_bridge/sinric_hub.py" "$DATA_DIR/root/"
 chmod 755 "$DATA_DIR/root/sinric_hub.py"
@@ -104,6 +109,14 @@ case "$BOARD_ID" in
 esac
 /etc/init.d/iot-storage enable
 /etc/init.d/iot-storage start 2>/dev/null || true
+mkdir -p /etc/crontabs /data/backup
+if ! grep -q 'hub_ctl backup' /etc/crontabs/root 2>/dev/null; then
+    echo '0 3 * * * /usr/sbin/hub_ctl backup >/dev/null 2>&1' >> /etc/crontabs/root
+fi
+/etc/init.d/cron enable 2>/dev/null || true
+/etc/init.d/cron restart 2>/dev/null || true
+/etc/init.d/mosquitto enable 2>/dev/null || true
+/etc/init.d/mosquitto start 2>/dev/null || true
 /etc/init.d/csr8811 enable
 /etc/init.d/ezsp-bridge enable
 /etc/init.d/sinric-bridge enable

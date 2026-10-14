@@ -23,5 +23,8 @@ start_service() {
 }
 
 stop_service() {
-    killall -9 python3 2>/dev/null || true
+    # Specifically target only sinric_hub daemon; never kill other python3 tools or hub_ctl
+    for pid in $(pgrep -f "sinric_hub\.py"); do
+        [ "$pid" != "$$" ] && kill -15 "$pid" 2>/dev/null || true
+    done
 }

@@ -123,16 +123,33 @@ if [ -d "$DIR/usr/share/luci" ]; then
     cp -rf "$DIR/www/luci-static/"* /www/luci-static/ 2>/dev/null || true
 fi
 
-# 9. Enable & Start Services
+# 9. Configure Multi-Gesture Physical WPS Button Controller
+echo "==> Configuring physical WPS button gesture handler..."
+mkdir -p /etc/rc.wps
+[ -f "$DIR/tools/wps_button_handler.sh" ] && cp -f "$DIR/tools/wps_button_handler.sh" /etc/rc.wps/10-iot-wps
+chmod +x /etc/rc.wps/10-iot-wps 2>/dev/null || true
+
+# 10. Configure Daily Configuration & Network Snapshots (03:00 AM Cron)
+echo "==> Configuring daily configuration snapshot cron job..."
+mkdir -p /etc/crontabs /data/backup
+if ! grep -q "hub_ctl backup" /etc/crontabs/root 2>/dev/null; then
+    echo "0 3 * * * /usr/sbin/hub_ctl backup >/dev/null 2>&1" >> /etc/crontabs/root
+fi
+/etc/init.d/cron enable 2>/dev/null || true
+/etc/init.d/cron restart 2>/dev/null || true
+
+# 11. Enable & Start Services
 echo "==> Enabling services in procd..."
 /etc/init.d/iot-storage enable 2>/dev/null || true
+/etc/init.d/mosquitto enable 2>/dev/null || true
 /etc/init.d/csr8811 enable
 /etc/init.d/ezsp-bridge enable
 /etc/init.d/sinric-bridge enable
 /etc/init.d/ble-bridge enable
 /etc/init.d/uhttpd enable 2>/dev/null || true
 
-echo "==> Starting CSR8811 Bluetooth & EZSP Bridge..."
+echo "==> Starting Mosquitto, CSR8811 Bluetooth & EZSP Bridge..."
+/etc/init.d/mosquitto start 2>/dev/null || true
 /etc/init.d/csr8811 start 2>/dev/null || true
 /etc/init.d/ezsp-bridge start 2>/dev/null || true
 /etc/init.d/sinric-bridge start 2>/dev/null || true

@@ -761,6 +761,32 @@
             <button type="button" id="btn-mount-emmc" class="btn btn-outline" onclick="expandStorage()">💾 Mount /data</button>
           </div>
         </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>📡 Local Mosquitto &amp; HA Bridge</span>
+            <span id="ov-mqtt-badge" class="badge badge-offline">Unknown</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Local MQTT Broker</span>
+            <span class="stat-value">127.0.0.1:1883</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Home Assistant</span>
+            <span class="stat-value" style="color:var(--success);">Auto Discovery Enabled</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Discovery Prefix</span>
+            <span class="stat-value">homeassistant/#</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Event Stream</span>
+            <span class="stat-value">iot-hub/events</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-outline" onclick="switchTab('tab-logs')">View Event Stream</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1035,6 +1061,37 @@
           </div>
         </details>
       </div>
+
+      <!-- Configuration Snapshots & Restore -->
+      <div class="card" style="margin-top:16px;">
+        <div class="card-title">
+          <span>💾 Automated Configuration Snapshots &amp; Restore</span>
+          <div class="actions">
+            <button class="btn btn-outline btn-sm" onclick="loadBackups()">🔄 Refresh</button>
+            <button class="btn btn-green btn-sm" onclick="createSnapshot()">💾 Create Snapshot Now</button>
+          </div>
+        </div>
+        <p style="font-size:0.86rem; color:var(--text-muted); margin:0;">
+          Automated snapshots stored on persistent 4GB eMMC (<code style="color:var(--primary); font-size:0.8rem;">/data/backup/</code>). Daily schedule runs at 03:00 AM with rolling 14-day retention.
+        </p>
+        <div style="overflow-x:auto; margin-top:10px;">
+          <table class="table" style="width:100%; font-size:0.84rem;">
+            <thead>
+              <tr style="text-align:left; border-bottom:1px solid var(--border);">
+                <th style="padding:6px 8px;">Date / Time</th>
+                <th style="padding:6px 8px;">Snapshot Archive</th>
+                <th style="padding:6px 8px;">Size</th>
+                <th style="padding:6px 8px; text-align:right;">Action</th>
+              </tr>
+            </thead>
+            <tbody id="backups-table-body">
+              <tr>
+                <td colspan="4" style="text-align:center; padding:12px; color:var(--text-muted);">Loading snapshots…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
   </main>
@@ -1208,6 +1265,15 @@
         document.getElementById('ov-ble-badge').innerText = data.bluetooth.status || 'Unknown';
         document.getElementById('ov-ble-badge').className = (data.bluetooth.status === 'ready' || data.bluetooth.status === 'online')
           ? 'badge badge-online' : 'badge badge-offline';
+
+        if (data.mqtt) {
+          const mqttOnline = data.mqtt.status === 'online';
+          const ovMqttBadge = document.getElementById('ov-mqtt-badge');
+          if (ovMqttBadge) {
+            ovMqttBadge.innerText = mqttOnline ? 'Online (1883)' : 'Offline';
+            ovMqttBadge.className = mqttOnline ? 'badge badge-online' : 'badge badge-offline';
+          }
+        }
 
         setStat('ov-5g-ip', data.system.uplink_5g_ip);
         setStat('ov-eth-ip', data.system.ethernet_wan_ip);
@@ -2138,6 +2204,68 @@
       fetch('/cgi-bin/api.cgi?restart_ble');
     }
 
+    // Backup & Restore Subsystem
+    async function loadBackups() {
+      const tbody = document.getElementById('backups-table-body');
+      if (!tbody) return;
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=list_backups');
+        const data = await res.json();
+        const backups = data.backups || [];
+        if (backups.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:12px; color:var(--text-muted);">No snapshots found in /data/backup/. Click "Create Snapshot Now" to create your first backup.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = backups.map(b => `
+          <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+            <td style="padding:8px;">${b.modified || '—'}</td>
+            <td style="padding:8px; font-family:monospace; color:var(--primary);">${b.filename}</td>
+            <td style="padding:8px;">${b.size_kb || 0} KB</td>
+            <td style="padding:8px; text-align:right;">
+              <button class="btn btn-outline btn-sm" style="color:var(--warning); border-color:rgba(245,158,11,0.5);" onclick="restoreSnapshot('${b.filename}')">🔄 Restore</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:12px; color:var(--danger);">Error loading backups: ${e}</td></tr>`;
+      }
+    }
+
+    async function createSnapshot() {
+      showToast('Creating configuration snapshot…');
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=backup');
+        const data = await res.json();
+        if (data.success) {
+          showToast('✅ Snapshot created: ' + data.filename);
+          loadBackups();
+        } else {
+          showToast('❌ Snapshot failed: ' + (data.error || 'Unknown error'));
+        }
+      } catch (e) {
+        showToast('❌ Backup error: ' + e);
+      }
+    }
+
+    async function restoreSnapshot(filename) {
+      if (!confirm(`Are you sure you want to restore snapshot "${filename}"?\n\nCurrent pairing tables, tokens, and database will be overwritten, and IoT Hub services will restart.`)) {
+        return;
+      }
+      showToast('Restoring snapshot and restarting services…');
+      try {
+        const res = await fetch(`/cgi-bin/api.cgi?action=restore_backup&file=${encodeURIComponent(filename)}`);
+        const data = await res.json();
+        if (data.success) {
+          showToast('✅ Restore complete! Services restarted.');
+          setTimeout(fetchStatus, 2000);
+        } else {
+          showToast('❌ Restore failed: ' + (data.error || 'Unknown error'));
+        }
+      } catch (e) {
+        showToast('❌ Restore error: ' + e);
+      }
+    }
+
     // Initial boot
     fetchStatus();
     loadDevices();
@@ -2147,6 +2275,7 @@
     loadZigbeeDevices();
     scanBle();
     loadEvents();
+    loadBackups();
     setInterval(fetchStatus, 3000);
   </script>
 </body>

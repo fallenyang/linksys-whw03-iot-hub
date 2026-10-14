@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """CLI utility to query and control the Linksys WHW03 IoT Hub daemon."""
 
+import glob
 import json
 import os
 import socket
 import sys
+import tarfile
+import time
 
 IPC_SOCKET_PATH = "/tmp/sinric_hub.sock"
 
@@ -57,8 +60,17 @@ Device Configuration Commands:
   save-credentials <k> <s> Save Sinric Pro App Key and App Secret
 
 Activity & Event Log Commands:
-  events                   List recent device activity and events (/tmp/device_events.json)
+  events                   List recent device activity and events (SQLite / JSON)
   clear-events             Clear device activity and event log
+  event-stats              Get event telemetry counters by protocol/device
+
+MQTT & Network Commands:
+  mqtt-status              Show local Mosquitto MQTT broker status and connection
+
+Backup & Snapshot Commands:
+  backup                   Create a daily configuration and telemetry snapshot to /data/backup/
+  list-backups             List available configuration snapshots
+  restore <filename>       Restore configuration snapshot and reload services
 """
     )
 
@@ -154,6 +166,134 @@ def main():
 
     elif cmd in ("clear-events", "clearevents"):
         res = send_command({"cmd": "clear_events"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("event-stats", "stats", "eventstats"):
+        res = send_command({"cmd": "get_event_stats"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("mqtt-status", "mqtt", "get-mqtt"):
+        res = send_command({"cmd": "mqtt_status"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("backup", "snapshot", "create-backup"):
+        backup_dir = "/data/backup" if os.path.exists("/data") else "/tmp/backup"
+        os.makedirs(backup_dir, exist_ok=True)
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        filename = f"snapshot_{ts}.tar.gz"
+        archive_path = os.path.join(backup_dir, filename)
+
+        items_to_backup = [
+            "/etc/sinric_config.json",
+            "/etc/sinric_devices.json",
+            "/data/iot-hub/data/events.sqlite",
+            "/tmp/events.sqlite",
+            "/root/zigbee.db",
+            "/etc/config/wireless",
+            "/etc/config/network",
+        ]
+
+        included = []
+        try:
+            with tarfile.open(archive_path, "w:gz") as tar:
+                for item in items_to_backup:
+                    if os.path.exists(item):
+                        tar.add(item)
+                        included.append(item)
+
+            pattern = os.path.join(backup_dir, "snapshot_*.tar.gz")
+            existing = sorted(glob.glob(pattern), reverse=True)
+            deleted = []
+            if len(existing) > 14:
+                for old in existing[14:]:
+                    try:
+                        os.unlink(old)
+                        deleted.append(os.path.basename(old))
+                    except OSError:
+                        pass
+
+            stat = os.stat(archive_path)
+            res = {
+                "success": True,
+                "filename": filename,
+                "path": archive_path,
+                "size_bytes": stat.st_size,
+                "size_kb": round(stat.st_size / 1024, 1),
+                "timestamp": ts,
+                "included_files": included,
+                "pruned_backups": deleted,
+                "message": f"Snapshot created ({round(stat.st_size / 1024, 1)} KB) in {backup_dir}",
+            }
+        except Exception as e:
+            res = {"success": False, "error": f"Failed to create snapshot: {e}"}
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("list-backups", "backups", "snapshots"):
+        backup_dir = "/data/backup" if os.path.exists("/data") else "/tmp/backup"
+        snapshots = []
+        if os.path.exists(backup_dir):
+            files = sorted(glob.glob(os.path.join(backup_dir, "snapshot_*.tar.gz")), reverse=True)
+            for f in files:
+                try:
+                    st = os.stat(f)
+                    snapshots.append({
+                        "filename": os.path.basename(f),
+                        "path": f,
+                        "size_bytes": st.st_size,
+                        "size_kb": round(st.st_size / 1024, 1),
+                        "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+                    })
+                except OSError:
+                    pass
+        print(json.dumps({"success": True, "backups": snapshots, "backup_dir": backup_dir}, indent=2))
+
+    elif cmd in ("restore", "restore-backup"):
+        if len(sys.argv) < 3:
+            print(json.dumps({"success": False, "error": "Missing backup filename argument"}))
+            sys.exit(1)
+        target = sys.argv[2]
+        backup_dir = "/data/backup" if os.path.exists("/data") else "/tmp/backup"
+        target_path = target if os.path.isabs(target) else os.path.join(backup_dir, target)
+
+        if not os.path.exists(target_path) or not target_path.endswith(".tar.gz"):
+            print(json.dumps({"success": False, "error": f"Backup file '{target_path}' not found"}))
+            sys.exit(1)
+
+        ALLOWED_RESTORE_PATHS = {
+            "/etc/sinric_config.json",
+            "/etc/sinric_devices.json",
+            "/data/iot-hub/data/events.sqlite",
+            "/tmp/events.sqlite",
+            "/root/zigbee.db",
+            "/etc/config/wireless",
+            "/etc/config/network",
+        }
+
+        try:
+            with tarfile.open(target_path, "r:gz") as tar:
+                safe_members = []
+                for member in tar.getmembers():
+                    norm_path = os.path.normpath("/" + member.name.lstrip("/"))
+                    if norm_path not in ALLOWED_RESTORE_PATHS:
+                        raise ValueError(f"Unauthorized file in snapshot archive: {member.name}")
+                    safe_members.append(member)
+                kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+                tar.extractall(path="/", members=safe_members, **kw)
+
+            rc = os.system("/etc/init.d/sinric-bridge restart >/dev/null 2>&1")
+            if rc != 0 and os.path.exists("/etc/init.d/sinric-bridge"):
+                res = {
+                    "success": False,
+                    "error": f"Snapshot extracted, but /etc/init.d/sinric-bridge restart returned code {rc}",
+                }
+            else:
+                res = {
+                    "success": True,
+                    "message": f"Restored snapshot from {os.path.basename(target_path)} and reloaded services",
+                    "restored_files": [m.name for m in safe_members],
+                }
+        except Exception as e:
+            res = {"success": False, "error": f"Restore failed: {e}"}
         print(json.dumps(res, indent=2))
 
     elif cmd in ("storage", "disk"):

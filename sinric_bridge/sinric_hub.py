@@ -15,10 +15,20 @@ import json
 import logging
 import os
 import socket
+import sqlite3
 import ssl
 import struct
 import sys
+import threading
 import time
+
+try:
+    if os.path.exists("/data/iot-hub/site-packages") and "/data/iot-hub/site-packages" not in sys.path:
+        sys.path.insert(0, "/data/iot-hub/site-packages")
+    import paho.mqtt.client as mqtt
+    MQTT_AVAILABLE = True
+except ImportError:
+    MQTT_AVAILABLE = False
 
 try:
     from zigbee_bridge import ZigbeeBridge
@@ -106,24 +116,140 @@ def load_config():
 
 
 class DeviceEventLogger:
-    """Logger for structured device events, persisted to /tmp/device_events.json."""
+    """Logger for structured device events, persisted to SQLite on eMMC (/data/iot-hub/data/events.sqlite)
+    with JSON mirror (/tmp/device_events.json) for backward compatibility."""
 
     MAX_EVENTS = 200
+    MAX_SQLITE_EVENTS = 10000
 
-    def __init__(self, storage_path=EVENTS_FILE):
+    def __init__(self, storage_path=EVENTS_FILE, db_path=None):
         self.storage_path = storage_path
         self.events = []
+        self._mqtt_client = None
+        self._lock = threading.Lock()
+        self._event_count = 0
+
+        if db_path:
+            self.db_path = db_path
+        elif os.path.exists("/data"):
+            os.makedirs("/data/iot-hub/data", exist_ok=True)
+            self.db_path = "/data/iot-hub/data/events.sqlite"
+        elif storage_path != EVENTS_FILE:
+            # For isolated unit tests with custom storage_path
+            self.db_path = storage_path.replace(".json", ".sqlite")
+        else:
+            self.db_path = "/tmp/events.sqlite"
+
+        self._init_db()
         self._load_events()
+        self._event_count = len(self.events)
+
+    def set_mqtt_client(self, mqtt_client):
+        self._mqtt_client = mqtt_client
+
+    def _get_connection(self):
+        conn = sqlite3.connect(self.db_path, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def _init_db(self):
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS events (
+                        id TEXT PRIMARY KEY,
+                        timestamp TEXT,
+                        date TEXT,
+                        time_epoch INTEGER,
+                        device_name TEXT,
+                        device_id TEXT,
+                        protocol TEXT,
+                        event_type TEXT,
+                        icon TEXT,
+                        title TEXT,
+                        detail TEXT,
+                        status TEXT,
+                        metadata TEXT
+                    )
+                    """
+                )
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_epoch ON events(time_epoch)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_proto ON events(protocol)")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_dev ON events(device_id)")
+        except Exception as e:
+            logger.warning(f"Failed to initialize SQLite events table at {self.db_path}: {e}")
 
     def _load_events(self):
-        if os.path.exists(self.storage_path):
+        loaded = False
+        try:
+            with self._get_connection() as conn:
+                cur = conn.execute(
+                    "SELECT * FROM events ORDER BY rowid DESC LIMIT ?",
+                    (self.MAX_EVENTS,)
+                )
+                rows = cur.fetchall()
+                if rows:
+                    self.events = [self._row_to_dict(r) for r in rows]
+                    loaded = True
+        except Exception as e:
+            logger.debug(f"SQLite load events fallback: {e}")
+
+        if not loaded and os.path.exists(self.storage_path):
             try:
                 with open(self.storage_path, "r") as f:
                     data = json.load(f)
                     if isinstance(data, list):
                         self.events = data[: self.MAX_EVENTS]
+                        with self._get_connection() as conn:
+                            for evt in self.events:
+                                conn.execute(
+                                    """
+                                    INSERT OR IGNORE INTO events
+                                    (id, timestamp, date, time_epoch, device_name, device_id, protocol, event_type, icon, title, detail, status, metadata)
+                                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    """,
+                                    (
+                                        evt.get("id"),
+                                        evt.get("timestamp"),
+                                        evt.get("date"),
+                                        evt.get("time_epoch", int(time.time())),
+                                        evt.get("device_name", ""),
+                                        evt.get("device_id", ""),
+                                        evt.get("protocol", "iot"),
+                                        evt.get("event_type", "info"),
+                                        evt.get("icon", "📝"),
+                                        evt.get("title", ""),
+                                        evt.get("detail", ""),
+                                        evt.get("status", "info"),
+                                        json.dumps(evt.get("metadata", {})),
+                                    )
+                                )
             except (OSError, ValueError, json.JSONDecodeError):
                 self.events = []
+
+    def _row_to_dict(self, row):
+        meta = {}
+        if row["metadata"]:
+            try:
+                meta = json.loads(row["metadata"])
+            except (ValueError, json.JSONDecodeError):
+                meta = {}
+        return {
+            "id": row["id"],
+            "timestamp": row["timestamp"],
+            "date": row["date"],
+            "time_epoch": row["time_epoch"],
+            "device_name": row["device_name"],
+            "device_id": row["device_id"],
+            "protocol": row["protocol"],
+            "event_type": row["event_type"],
+            "icon": row["icon"],
+            "title": row["title"],
+            "detail": row["detail"],
+            "status": row["status"],
+            "metadata": meta,
+        }
 
     def _save_events(self):
         try:
@@ -149,34 +275,350 @@ class DeviceEventLogger:
         metadata: dict | None = None,
     ):
         now = time.time()
-        evt = {
-            "id": f"evt_{int(now)}_{len(self.events) + 1}",
-            "timestamp": time.strftime("%H:%M:%S", time.localtime(now)),
-            "date": time.strftime("%Y-%m-%d", time.localtime(now)),
-            "time_epoch": int(now),
-            "device_name": device_name,
-            "device_id": device_id,
-            "protocol": protocol,
-            "event_type": event_type,
-            "icon": icon,
-            "title": title,
-            "detail": detail,
-            "status": status,
-            "metadata": metadata or {},
-        }
-        self.events.insert(0, evt)
-        if len(self.events) > self.MAX_EVENTS:
-            self.events = self.events[: self.MAX_EVENTS]
-        self._save_events()
+        with self._lock:
+            self._event_count += 1
+            evt_id = f"evt_{int(now)}_{self._event_count}"
+            evt = {
+                "id": evt_id,
+                "timestamp": time.strftime("%H:%M:%S", time.localtime(now)),
+                "date": time.strftime("%Y-%m-%d", time.localtime(now)),
+                "time_epoch": int(now),
+                "device_name": device_name,
+                "device_id": device_id,
+                "protocol": protocol,
+                "event_type": event_type,
+                "icon": icon,
+                "title": title,
+                "detail": detail,
+                "status": status,
+                "metadata": metadata or {},
+            }
+            try:
+                with self._get_connection() as conn:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO events
+                        (id, timestamp, date, time_epoch, device_name, device_id, protocol, event_type, icon, title, detail, status, metadata)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            evt["id"],
+                            evt["timestamp"],
+                            evt["date"],
+                            evt["time_epoch"],
+                            evt["device_name"],
+                            evt["device_id"],
+                            evt["protocol"],
+                            evt["event_type"],
+                            evt["icon"],
+                            evt["title"],
+                            evt["detail"],
+                            evt["status"],
+                            json.dumps(evt["metadata"]),
+                        )
+                    )
+                    cur = conn.execute("SELECT COUNT(*) FROM events")
+                    cnt = cur.fetchone()[0]
+                    if cnt > self.MAX_SQLITE_EVENTS:
+                        excess = cnt - self.MAX_SQLITE_EVENTS
+                        conn.execute(
+                            "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY rowid ASC LIMIT ?)",
+                            (excess,)
+                        )
+            except Exception as e:
+                logger.warning(f"SQLite log persist failed: {e}")
+
+            self.events.insert(0, evt)
+            if len(self.events) > self.MAX_EVENTS:
+                self.events = self.events[: self.MAX_EVENTS]
+            self._save_events()
+
+        if self._mqtt_client:
+            try:
+                self._mqtt_client.publish_event(evt)
+            except Exception:
+                pass
+
         logger.info(f"[{protocol.upper()}] {title} ({device_name}): {detail}")
         return evt
 
-    def get_events(self):
-        return list(self.events)
+    def get_events(self, limit: int = 200, protocol: str | None = None, device_id: str | None = None):
+        try:
+            with self._get_connection() as conn:
+                query = "SELECT * FROM events WHERE 1=1"
+                params = []
+                if protocol:
+                    query += " AND protocol = ?"
+                    params.append(protocol)
+                if device_id:
+                    query += " AND device_id = ?"
+                    params.append(device_id)
+                query += " ORDER BY rowid DESC LIMIT ?"
+                params.append(limit)
+
+                cur = conn.execute(query, params)
+                rows = cur.fetchall()
+                if rows:
+                    return [self._row_to_dict(r) for r in rows]
+        except Exception as e:
+            logger.debug(f"SQLite get_events query error: {e}")
+
+        with self._lock:
+            evts = list(self.events)
+        if protocol:
+            evts = [e for e in evts if e.get("protocol") == protocol]
+        if device_id:
+            evts = [e for e in evts if e.get("device_id") == device_id]
+        return evts[:limit]
+
+    def get_stats(self):
+        try:
+            with self._get_connection() as conn:
+                cur = conn.execute("SELECT COUNT(*) FROM events")
+                total = cur.fetchone()[0]
+                cur = conn.execute("SELECT protocol, COUNT(*) FROM events GROUP BY protocol")
+                proto_counts = dict(cur.fetchall())
+                cur = conn.execute("SELECT status, COUNT(*) FROM events GROUP BY status")
+                status_counts = dict(cur.fetchall())
+                return {
+                    "total_events": total,
+                    "by_protocol": proto_counts,
+                    "by_status": status_counts,
+                    "db_path": self.db_path,
+                }
+        except Exception as e:
+            return {"total_events": len(self.events), "error": str(e)}
 
     def clear(self):
-        self.events = []
-        self._save_events()
+        with self._lock:
+            try:
+                with self._get_connection() as conn:
+                    conn.execute("DELETE FROM events")
+            except Exception as e:
+                logger.warning(f"SQLite clear failed: {e}")
+            self.events = []
+            self._save_events()
+
+
+class LocalMQTTClient:
+    """Embedded Mosquitto MQTT Client for telemetry, device control, and HA Discovery."""
+
+    def __init__(self, hub=None, broker_host="127.0.0.1", broker_port=1883):
+        self.hub = hub
+        self.broker_host = broker_host
+        self.broker_port = broker_port
+        self.client = None
+        self.connected = False
+
+        if not MQTT_AVAILABLE:
+            logger.info("paho-mqtt not available; MQTT bridge disabled.")
+            return
+
+        try:
+            try:
+                self.client = mqtt.Client(
+                    callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+                    client_id="linksys_iot_hub",
+                )
+            except (AttributeError, TypeError):
+                self.client = mqtt.Client(client_id="linksys_iot_hub")
+
+            self.client.on_connect = self._on_connect
+            self.client.on_disconnect = self._on_disconnect
+            self.client.on_message = self._on_message
+            self.client.will_set(
+                "iot-hub/status",
+                json.dumps({"state": "offline", "hub": "linksys_whw03"}),
+                retain=True,
+            )
+            self.client.connect_async(self.broker_host, self.broker_port, keepalive=60)
+            self.client.loop_start()
+            logger.info(f"Local MQTT client connecting to {self.broker_host}:{self.broker_port}...")
+        except Exception as e:
+            logger.warning(f"Failed to start local MQTT client: {e}")
+            self.client = None
+
+    def _on_connect(self, client, userdata, flags, rc, *args):
+        code = rc if isinstance(rc, int) else getattr(rc, "value", rc)
+        if code == 0:
+            self.connected = True
+            logger.info("Connected to local Mosquitto MQTT broker (127.0.0.1:1883)")
+            try:
+                client.subscribe([
+                    ("iot-hub/+/+/set", 0),
+                    ("iot-hub/permit_join", 0),
+                    ("iot-hub/restart", 0),
+                ])
+                self.client.publish(
+                    "iot-hub/status",
+                    json.dumps({
+                        "state": "online",
+                        "model": "Linksys WHW03",
+                        "services": ["ezsp_zigbee", "switchbot_ble", "sinric_cloud"],
+                    }),
+                    retain=True,
+                )
+                self.publish_all_discovery()
+            except Exception as e:
+                logger.warning(f"Error in MQTT post-connect: {e}")
+        else:
+            self.connected = False
+            logger.warning(f"MQTT connection failed with code {code}")
+
+    def _on_disconnect(self, client, userdata, rc, *args):
+        self.connected = False
+        logger.info("Disconnected from local MQTT broker")
+
+    def _on_message(self, client, userdata, msg):
+        try:
+            topic = msg.topic
+            payload_str = msg.payload.decode("utf-8", errors="ignore").strip()
+            data = {}
+            if payload_str.startswith(("{", "[")):
+                try:
+                    data = json.loads(payload_str)
+                except Exception:
+                    data = {"raw": payload_str}
+            else:
+                data = {"raw": payload_str}
+
+            logger.info(f"[MQTT Recv] {topic} -> {data}")
+            if not self.hub:
+                return
+
+            loop = None
+            try:
+                loop = self.hub.loop
+            except AttributeError:
+                pass
+
+            parts = topic.split("/")
+            # Topic format: iot-hub/<protocol>/<device_id>/set
+            if len(parts) >= 4 and parts[0] == "iot-hub" and parts[3] == "set":
+                proto = parts[1].lower()
+                dev_id = parts[2]
+                state = data.get("state")
+                if state is None:
+                    act = str(data.get("action", data.get("raw", ""))).lower()
+                    state = act in ("on", "true", "1", "press")
+                if proto == "ble":
+                    if loop and loop.is_running():
+                        asyncio.run_coroutine_threadsafe(
+                            self.hub.trigger_ble_bot(dev_id, bool(state)), loop
+                        )
+                    else:
+                        asyncio.create_task(self.hub.trigger_ble_bot(dev_id, bool(state)))
+                elif proto == "zigbee":
+                    logger.info(f"MQTT Zigbee command for {dev_id}: {data}")
+
+            elif topic == "iot-hub/permit_join":
+                dur = int(data.get("duration", 180))
+                if self.hub.zigbee:
+                    self.hub.zigbee.permit_join(dur)
+                    self.hub.event_logger.log(
+                        device_name="Zigbee Coordinator",
+                        device_id="coordinator",
+                        protocol="zigbee",
+                        event_type="pairing_mode",
+                        title=f"Zigbee Pairing Mode ({dur}s)",
+                        detail=f"Pairing window opened via MQTT command for {dur} seconds.",
+                        icon="📡",
+                        status="info",
+                    )
+        except Exception as e:
+            logger.warning(f"Error handling MQTT message on {msg.topic}: {e}")
+
+    def publish_state(self, protocol: str, device_id: str, state_dict: dict, retain: bool = True):
+        if not self.client or not self.connected:
+            return
+        try:
+            topic = f"iot-hub/{protocol.lower()}/{device_id}/state"
+            payload = json.dumps(state_dict)
+            self.client.publish(topic, payload, retain=retain)
+        except Exception as e:
+            logger.debug(f"MQTT publish_state failed: {e}")
+
+    def publish_event(self, event_dict: dict):
+        if not self.client or not self.connected:
+            return
+        try:
+            topic = "iot-hub/events"
+            payload = json.dumps(event_dict)
+            self.client.publish(topic, payload, retain=False)
+        except Exception as e:
+            logger.debug(f"MQTT publish_event failed: {e}")
+
+    def publish_all_discovery(self):
+        """Publish Home Assistant MQTT Discovery topics for all configured devices."""
+        if not self.client or not self.connected or not self.hub:
+            return
+        try:
+            for dev in self.hub.devices:
+                self.publish_ha_discovery(dev)
+        except Exception as e:
+            logger.debug(f"MQTT publish_all_discovery failed: {e}")
+
+    def publish_ha_discovery(self, dev: dict):
+        if not self.client or not self.connected:
+            return
+        proto = dev.get("protocol", "iot").lower()
+        dev_id = dev.get("ieee") or dev.get("mac") or dev.get("sinric_id")
+        if not dev_id:
+            return
+        clean_id = dev_id.replace(":", "").replace("-", "").lower()
+        name = dev.get("name", f"Device {dev_id}")
+        dev_type = dev.get("type", "").lower()
+
+        ha_device = {
+            "identifiers": [f"linksys_iot_{clean_id}"],
+            "name": name,
+            "model": f"{proto.upper()} {dev_type.capitalize()}",
+            "manufacturer": "Linksys IoT Hub",
+            "via_device": "linksys_whw03_hub",
+        }
+
+        state_topic = f"iot-hub/{proto}/{dev_id}/state"
+        set_topic = f"iot-hub/{proto}/{dev_id}/set"
+
+        if proto == "ble" and dev_type == "switch":
+            config_topic = f"homeassistant/switch/iot_hub/{clean_id}/config"
+            payload = {
+                "name": name,
+                "unique_id": f"linksys_iot_{clean_id}",
+                "state_topic": state_topic,
+                "command_topic": set_topic,
+                "value_template": "{{ value_json.state }}",
+                "payload_on": json.dumps({"state": True}),
+                "payload_off": json.dumps({"state": False}),
+                "state_on": "true",
+                "state_off": "false",
+                "device": ha_device,
+            }
+            self.client.publish(config_topic, json.dumps(payload), retain=True)
+
+        elif "motion" in dev_type:
+            config_topic = f"homeassistant/binary_sensor/iot_hub/{clean_id}_motion/config"
+            payload = {
+                "name": f"{name} Motion",
+                "unique_id": f"linksys_iot_{clean_id}_motion",
+                "state_topic": state_topic,
+                "value_template": "{{ 'ON' if value_json.motion else 'OFF' }}",
+                "device_class": "motion",
+                "device": ha_device,
+            }
+            self.client.publish(config_topic, json.dumps(payload), retain=True)
+
+        elif "button" in dev_type or "doorbell" in dev_type:
+            config_topic = f"homeassistant/sensor/iot_hub/{clean_id}_action/config"
+            payload = {
+                "name": f"{name} Action",
+                "unique_id": f"linksys_iot_{clean_id}_action",
+                "state_topic": state_topic,
+                "value_template": "{{ value_json.action }}",
+                "icon": "mdi:gesture-tap-button",
+                "device": ha_device,
+            }
+            self.client.publish(config_topic, json.dumps(payload), retain=True)
 
 
 class SinricHubBridge:
@@ -192,6 +634,9 @@ class SinricHubBridge:
         self.last_motion_time = {}
         self._last_button_event_time = {}
         self.event_logger = DeviceEventLogger()
+        self.mqtt_client = LocalMQTTClient(hub=self)
+        self.event_logger.set_mqtt_client(self.mqtt_client)
+        self.loop = None
 
     def find_device_name(self, device_id_or_addr):
         """Lookup friendly name and protocol from configured devices."""
@@ -227,6 +672,18 @@ class SinricHubBridge:
         except Exception as e:
             logger.warning(f"Failed to save sensor state: {e}")
 
+        if getattr(self, "mqtt_client", None):
+            self.mqtt_client.publish_state(
+                "ble",
+                mac.upper(),
+                {
+                    "motion": is_motion,
+                    "battery": battery,
+                    "light": light,
+                    "timestamp": int(time.time()),
+                },
+            )
+
     async def trigger_ble_bot(self, mac, state):
         logger.info(f"[Bot] Executing BLE trigger for {mac} (State: {state})")
         action = "on" if state else "off"
@@ -247,6 +704,15 @@ class SinricHubBridge:
             icon="🤖",
             status="success" if proc.returncode == 0 else "error",
         )
+        if getattr(self, "mqtt_client", None):
+            self.mqtt_client.publish_state(
+                "ble",
+                mac.upper(),
+                {
+                    "state": state,
+                    "timestamp": int(time.time()),
+                },
+            )
 
     def sign_message(self, payload):
         """Serialize the payload ONCE, HMAC those exact bytes, and splice them
@@ -345,6 +811,17 @@ class SinricHubBridge:
                 detail=f"Reported telemetry: {value}",
                 icon="📊",
                 status="info",
+            )
+
+        if getattr(self, "mqtt_client", None):
+            self.mqtt_client.publish_state(
+                proto,
+                device_id,
+                {
+                    "action": action,
+                    "value": value,
+                    "timestamp": int(time.time()),
+                },
             )
 
         if not self.ws:
@@ -796,6 +1273,11 @@ class SinricHubBridge:
                 resp["children"] = self.zigbee.last_children if self.zigbee else []
                 resp["counters"] = self.zigbee.last_counters if self.zigbee else {}
                 resp["devices"] = self.devices
+                resp["mqtt"] = {
+                    "enabled": bool(self.mqtt_client and self.mqtt_client.client),
+                    "connected": bool(self.mqtt_client and self.mqtt_client.connected),
+                    "broker": f"{getattr(self.mqtt_client, 'broker_host', '127.0.0.1')}:{getattr(self.mqtt_client, 'broker_port', 1883)}",
+                }
 
             elif cmd in ("list_devices", "get_devices"):
                 resp["devices"] = self.devices
@@ -828,6 +1310,8 @@ class SinricHubBridge:
 
                     if proto == "zigbee" and self.zigbee:
                         self.zigbee.add_device_mapping(new_dev)
+                    if self.mqtt_client:
+                        self.mqtt_client.publish_ha_discovery(new_dev)
                     self.persist_devices()
                     asyncio.create_task(self.reconnect_cloud())
                     resp["devices"] = self.devices
@@ -878,12 +1362,28 @@ class SinricHubBridge:
                 resp["message"] = "Discovered devices cleared"
 
             elif cmd in ("get_events", "get_device_events", "events"):
-                resp["events"] = self.event_logger.get_events()
+                limit = int(data.get("limit", 200))
+                proto = data.get("protocol")
+                dev_id = data.get("device_id")
+                resp["events"] = self.event_logger.get_events(
+                    limit=limit, protocol=proto, device_id=dev_id
+                )
+                resp["stats"] = self.event_logger.get_stats()
+
+            elif cmd in ("get_event_stats", "event_stats"):
+                resp["stats"] = self.event_logger.get_stats()
 
             elif cmd in ("clear_events", "clear_device_events"):
                 self.event_logger.clear()
                 resp["events"] = []
                 resp["message"] = "Device events cleared"
+
+            elif cmd in ("mqtt_status", "get_mqtt"):
+                resp["mqtt"] = {
+                    "enabled": bool(self.mqtt_client and self.mqtt_client.client),
+                    "connected": bool(self.mqtt_client and self.mqtt_client.connected),
+                    "broker": f"{getattr(self.mqtt_client, 'broker_host', '127.0.0.1')}:{getattr(self.mqtt_client, 'broker_port', 1883)}",
+                }
 
             else:
                 resp = {"success": False, "error": f"Unknown command: {cmd}"}
@@ -911,6 +1411,8 @@ class SinricHubBridge:
 
     async def run(self):
         import websockets
+
+        self.loop = asyncio.get_running_loop()
 
         ssl_ctx = ssl.create_default_context()
         ssl_ctx.check_hostname = False

@@ -223,13 +223,18 @@ int ezsp_relay_callback(struct bridge *b, uint8_t *out, size_t outmax)
 	if (len < hdr)
 		return 0;
 
+	int is_v8 = (b->ver >= 8) || (len >= 5 && (out[1] & 0x80) && out[2] == 0x01);
+	if (is_v8 && b->ver < 8)
+		b->ver = 8;
+
 	// In v8, frame ID is 16-bit at offset 3
-	uint16_t fid = (b->ver >= 8)
+	uint16_t fid = is_v8
 		? (uint16_t)(out[3] | (out[4] << 8))
 		: (uint16_t)out[id_off];
 
-	// noCallbacks (0x0007) and invalidCommand (0x0058) are not callbacks to forward.
-	if (fid == EZSP_NO_CALLBACKS || fid == 0x0058)
+	// Standard commands (0x0000..0x000F, including noCallbacks 0x0007) and
+	// invalidCommand (0x0058) are never asynchronous callbacks to forward.
+	if (fid <= 0x000F || fid == 0x0058)
 		return 0;
 
 	return len;
@@ -352,7 +357,7 @@ void bridge_handle_frame(struct bridge *b, uint8_t *f, size_t len)
 	if (plen >= 5 && ezsp[1] == 0x00 && ezsp[2] == 0x01) {
 		b->ver = 8;
 		b->negotiated = 1;
-	} else if (plen >= 3 && ezsp[1] == 0x00) {
+	} else if (b->ver < 8 && plen >= 3 && ezsp[1] == 0x00) {
 		b->ver = 4;
 		b->negotiated = 1;
 	}
@@ -388,7 +393,7 @@ void bridge_handle_frame(struct bridge *b, uint8_t *f, size_t len)
 		} else if (plen >= 4 && ezsp[1] == 0x00 && ezsp[2] == 0x00 &&
 			   rlen >= 4 && (resp[1] & 0x7F) == 0x00 && resp[2] == 0x00) {
 			neg = resp[3];
-			b->ver = 4;
+			b->ver = (neg >= 8) ? 8 : ((neg >= 5 && neg <= 7) ? neg : 4);
 		}
 
 		if (neg >= 4 && neg <= 13) {

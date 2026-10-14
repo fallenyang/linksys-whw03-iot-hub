@@ -298,13 +298,18 @@ class ZigbeeBridge:
                 "path": self.port,
                 "flow_control": None,
                 "baudrate": 115200,
-                "ezsp_version": 4,
+                "ezsp_version": 8,
             }
         )
         log.info(f"[Zigbee] connecting to EZSP bridge on {self.port} ...")
         await asyncio.wait_for(self.ezsp.connect(), timeout=20.0)
         log.info(f"[Zigbee] connected (EZSP v{self.ezsp.ezsp_version})")
         self.ezsp.add_callback(self._on_ezsp_callback)
+
+        # Always register coordinator application endpoint 1 so that incoming
+        # ZCL command / attribute frames (cluster 0x0006 On/Off, 0x0012 Multistate
+        # Input) are routed to our application callback rather than dropped.
+        await self._register_endpoint()
 
         (state,) = await self.ezsp.networkState()
         if state != types.EmberNetworkStatus.JOINED_NETWORK:
@@ -418,6 +423,8 @@ class ZigbeeBridge:
 
         tick = 0
         while self.running:
+            if not getattr(self.ezsp, "is_ezsp_running", False):
+                break
             try:
                 # Handle permit-joining window countdown
                 if self.permit_remaining > 0:

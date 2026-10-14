@@ -71,9 +71,98 @@ SINRIC_TYPE_CLUSTER = {
     "temperature": 0x0402,
     "humidity": 0x0405,
     "power": 0x0B04,
-    # A Zigbee button surfaces as a Sinric doorbell press (handled specially).
+    # A Zigbee button surfaces as a Sinric doorbell press or smart button event.
     "button": 0x0012,
 }
+
+
+def parse_multistate_input(payload: bytes) -> int | None:
+    """Decode ZCL Multistate Input (0x0012) PresentValue attribute report/response.
+
+    Returns the integer present value (1=single press, 2=double press, 3=long press),
+    or None if attribute 0x0055 is not found.
+    """
+    if len(payload) < 3:
+        return None
+    frame_control = payload[0]
+    offset = 3 if (frame_control & 0x04) else 1
+    if len(payload) < offset + 2:
+        return None
+    cmd_id = payload[offset + 1]
+    if cmd_id not in (0x0A, 0x01):
+        return None
+    attr_offset = offset + 2
+    while attr_offset < len(payload):
+        if attr_offset + 2 > len(payload):
+            break
+        attr_id = int.from_bytes(
+            payload[attr_offset : attr_offset + 2], byteorder="little"
+        )
+        attr_offset += 2
+        if cmd_id == 0x01:
+            if attr_offset >= len(payload):
+                break
+            status = payload[attr_offset]
+            attr_offset += 1
+            if status != 0:
+                continue
+        if attr_id == 0x0055:
+            if attr_offset >= len(payload):
+                return None
+            data_type = payload[attr_offset]
+            attr_offset += 1
+            if data_type == 0x20 and attr_offset < len(payload):
+                return payload[attr_offset]
+            elif data_type == 0x21 and attr_offset + 2 <= len(payload):
+                return int.from_bytes(
+                    payload[attr_offset : attr_offset + 2], byteorder="little"
+                )
+            elif data_type == 0x39 and attr_offset + 4 <= len(payload):
+                import struct
+
+                val = struct.unpack("<f", payload[attr_offset : attr_offset + 4])[0]
+                return round(val)
+            return None
+        else:
+            return None
+    return None
+
+
+def parse_on_off_command(payload: bytes) -> str | None:
+    """Decode ZCL On/Off (0x0006) command."""
+    if len(payload) < 3:
+        return None
+    frame_control = payload[0]
+    offset = 3 if (frame_control & 0x04) else 1
+    if len(payload) < offset + 2:
+        return None
+    cmd_id = payload[offset + 1]
+    if cmd_id == 0x00:
+        return "off"
+    elif cmd_id == 0x01:
+        return "on"
+    elif cmd_id == 0x02:
+        return "toggle"
+    return None
+
+
+def classify_button_action(cluster: int, payload: bytes) -> tuple[str, str] | None:
+    """Classify button action from cluster and payload into (click_type, label)."""
+    if cluster == 0x0012:
+        val = parse_multistate_input(payload)
+        if val == 1:
+            return ("single", "Single Click")
+        elif val == 2:
+            return ("double", "Double Click")
+        elif val == 3:
+            return ("long", "Long Press")
+        return None
+    elif cluster == 0x0006:
+        cmd = parse_on_off_command(payload)
+        if cmd in ("on", "off", "toggle"):
+            return ("single", "Single Click")
+        return None
+    return None
 
 
 class ZigbeeBridge:
@@ -113,6 +202,8 @@ class ZigbeeBridge:
         self.on_permit_expired = None
         self.last_counters = {}
         self.last_children = []
+        self._endpoint_registered = False
+        self._pending_button_tasks = {}
 
     def add_device_mapping(self, dev):
         """Dynamically add or update a Zigbee device mapping at runtime."""
@@ -168,6 +259,8 @@ class ZigbeeBridge:
 
     async def _register_endpoint(self):
         """Register Coordinator Endpoint 1 to receive incoming ZCL messages."""
+        if self._endpoint_registered:
+            return
         clusters = [
             0x0000,  # Basic
             0x0006,  # On/Off (button click)
@@ -190,6 +283,7 @@ class ZigbeeBridge:
                 inputClusterList=clusters,
                 outputClusterList=[0x0006, 0x0008],
             )
+            self._endpoint_registered = True
             log.info(f"[Zigbee] registered application endpoint 1 (status: {status})")
         except _EZSP_EXCEPTIONS as e:
             log.warning(f"[Zigbee] addEndpoint failed: {e}")
@@ -228,8 +322,6 @@ class ZigbeeBridge:
                 (state,) = await self.ezsp.networkState()
             except (TimeoutError, OSError, RuntimeError) as e:
                 log.debug(f"[Zigbee] networkInit failed: {e}")
-        else:
-            await self._register_endpoint()
 
         if state != types.EmberNetworkStatus.JOINED_NETWORK:
             # This EM3581 firmware does not persist formNetwork() to NVRAM, so
@@ -269,9 +361,6 @@ class ZigbeeBridge:
                 await self.ezsp.setConfigurationValue(cfg_id, val)
             except (TimeoutError, OSError, RuntimeError) as e:
                 log.debug(f"[Zigbee] config {cfg_id} not applied: {e}")
-
-        # Ensure application endpoint is registered before forming the network
-        await self._register_endpoint()
 
         (coordinator_eui,) = await self.ezsp.getEui64()
         # Use a STABLE network key derived from the coordinator EUI64. This NCP
@@ -511,6 +600,31 @@ class ZigbeeBridge:
             self._handle_report(sender, cluster, endpoint, message, zcl_cmd, lqi, rssi)
         )
 
+    async def _dispatch_button_event(self, dev, nwk, click_type: str, label: str):
+        sinric_id = dev.get("sinric_id")
+        dev_name = dev.get("name", str(nwk))
+        dev_type = dev.get("type", "button")
+        log.info(f"[Zigbee] {dev_name} button {click_type} ({label}) -> Sinric events")
+        if not sinric_id:
+            return
+
+        press_state = (
+            f"{click_type}Press"
+            if click_type in ("single", "double", "long")
+            else click_type
+        )
+        # 1. Send Smart Button event to Sinric Pro
+        await self.send_sinric_event(
+            sinric_id, "setSmartButtonState", {"state": press_state}
+        )
+
+        # 2. For single click, also send DoorbellPress if configured as button or doorbell
+        # to ensure compatibility with Alexa doorbell press announcements and routines
+        if click_type == "single" and dev_type in ("button", "doorbell"):
+            await self.send_sinric_event(
+                sinric_id, "DoorbellPress", {"state": "pressed"}
+            )
+
     async def _handle_report(self, nwk, cluster, endpoint, message, zcl_cmd, lqi, rssi):
         log.info(
             f"[Zigbee] RX from 0x{nwk:04x} cluster=0x{cluster:04X} ep={endpoint} "
@@ -548,38 +662,77 @@ class ZigbeeBridge:
 
         # Zigbee buttons (e.g. Third Reality 3RSB22BZ) send either an On/Off
         # command (0x0006) or a Multistate Input report (0x0012) per click.
-        # Buttons map to DoorbellPress; Switch devices map to setPowerState toggle.
+        # Buttons map to setSmartButtonState (and DoorbellPress for single);
+        # Switch devices map to setPowerState toggle.
         if dev.get("type") in ("button", "switch", "doorbell") and cluster in (
             0x0006,
             0x0012,
         ):
-            key = ("btn", dev.get("ieee", str(nwk)))
-            now = time.monotonic()
-            if now - self._last_state.get(key, 0.0) < 1.0:
-                return
-            self._last_state[key] = now
+            dev_key = dev.get("ieee", str(nwk))
 
-            if dev.get("type") == "switch":
-                cur_state = self._last_state.get(
-                    ("pwr", dev.get("ieee", str(nwk))), False
-                )
-                new_state = not cur_state
-                self._last_state[("pwr", dev.get("ieee", str(nwk)))] = new_state
-                st_str = "On" if new_state else "Off"
-                log.info(
-                    f"[Zigbee] {dev.get('name', nwk)} button toggle -> Sinric setPowerState ({st_str})"
-                )
-                await self.send_sinric_event(
-                    dev["sinric_id"], "setPowerState", {"state": st_str}
-                )
-            else:
-                log.info(
-                    f"[Zigbee] {dev.get('name', nwk)} button press -> Sinric DoorbellPress"
-                )
-                await self.send_sinric_event(
-                    dev["sinric_id"], "DoorbellPress", {"state": "pressed"}
-                )
-            return
+            if cluster == 0x0012:
+                # Cancel any pending 0x0006 fallback timer for this device
+                pending = self._pending_button_tasks.pop(dev_key, None)
+                if pending and not pending.done():
+                    pending.cancel()
+
+                action_info = classify_button_action(cluster, message)
+                if not action_info:
+                    return
+                click_type, label = action_info
+
+                now = time.monotonic()
+                if now - self._last_state.get(("btn", dev_key), 0.0) < 0.35:
+                    return
+                self._last_state[("btn", dev_key)] = now
+
+                await self._dispatch_button_event(dev, nwk, click_type, label)
+                return
+
+            elif cluster == 0x0006:
+                if dev.get("type") == "switch":
+                    cmd = parse_on_off_command(message)
+                    cur_state = self._last_state.get(("pwr", dev_key), False)
+                    if cmd == "on":
+                        new_state = True
+                    elif cmd == "off":
+                        new_state = False
+                    else:
+                        new_state = not cur_state
+                    self._last_state[("pwr", dev_key)] = new_state
+                    st_str = "On" if new_state else "Off"
+                    log.info(
+                        f"[Zigbee] {dev.get('name', nwk)} switch -> Sinric setPowerState ({st_str})"
+                    )
+                    await self.send_sinric_event(
+                        dev["sinric_id"], "setPowerState", {"state": st_str}
+                    )
+                    return
+
+                # For buttons that send both 0x0006 and 0x0012 (e.g. Third Reality),
+                # defer 0x0006 briefly to see if the richer 0x0012 arrives.
+                pending = self._pending_button_tasks.pop(dev_key, None)
+                if pending and not pending.done():
+                    pending.cancel()
+
+                async def _delayed_0006():
+                    try:
+                        await asyncio.sleep(0.06)
+                        now = time.monotonic()
+                        if now - self._last_state.get(("btn", dev_key), 0.0) < 0.35:
+                            return
+                        self._last_state[("btn", dev_key)] = now
+                        await self._dispatch_button_event(
+                            dev, nwk, "single", "Single Click"
+                        )
+                    except asyncio.CancelledError:
+                        pass
+                    finally:
+                        self._pending_button_tasks.pop(dev_key, None)
+
+                task = asyncio.create_task(_delayed_0006())
+                self._pending_button_tasks[dev_key] = task
+                return
 
         mapping = ZIGBEE_CLUSTER_MAP.get(cluster)
         if not mapping:

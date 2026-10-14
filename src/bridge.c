@@ -280,15 +280,12 @@ void bridge_reset(struct bridge *b)
 	uint8_t rstack[3];
 
 	if (!cfg.quiet)
-		printf("  RST from host -- resetting the NCP\n");
+		printf("  RST from host -- resetting ASH link layer\n");
 
-	ncp_reset(b->p);
-	msleep(50);
-
-	// Drain the initial SPI reset notification
-	uint8_t rx[32];
-	spi_txn_framed(b->spi, b->p, NULL, 0, rx, sizeof(rx));
-
+	// Reset ASH framing counters and sequence numbers without asserting the
+	// hardware reset pin of the EM3581. Pin resets wipe the coordinator's
+	// in-memory PAN, child tables, and frame counters, orphaning joined
+	// battery devices whenever the host daemon restarts.
 	b->frm = 0;
 	b->ack = 0;
 	b->cbseq = 0;

@@ -19,7 +19,6 @@ import ssl
 import struct
 import sys
 import time
-import uuid
 
 try:
     from zigbee_bridge import ZigbeeBridge
@@ -191,6 +190,7 @@ class SinricHubBridge:
         self.ws = None
         self.last_motion_state = {}
         self.last_motion_time = {}
+        self._last_button_event_time = {}
         self.event_logger = DeviceEventLogger()
 
     def find_device_name(self, device_id_or_addr):
@@ -277,17 +277,40 @@ class SinricHubBridge:
     async def send_sensor_event(self, device_id, action, value):
         """Send an arbitrary Sinric Pro sensor event (device -> cloud)."""
         dev_name, proto = self.find_device_name(device_id)
-        if action == "DoorbellPress":
+        if action == "setSmartButtonState":
+            st = value.get("state", "singlePress")
+            label_map = {
+                "singlePress": "Single Click",
+                "doublePress": "Double Click",
+                "longPress": "Long Press",
+            }
+            label = label_map.get(st, "Click")
+            self._last_button_event_time[device_id] = time.monotonic()
             self.event_logger.log(
                 device_name=dev_name,
                 device_id=device_id,
                 protocol="zigbee",
-                event_type="button_press",
-                title="Doorbell Button Pressed",
-                detail="Physical button click detected. Dispatched DoorbellPress to Alexa / Google Home.",
-                icon="🔔",
+                event_type="button_click",
+                title=f"Smart Button ({label})",
+                detail=f"Physical {label.lower()} detected on '{dev_name}'. Dispatched to Sinric Pro.",
+                icon="🔘",
                 status="success",
+                metadata={"click_type": st, "value": value},
             )
+        elif action == "DoorbellPress":
+            now = time.monotonic()
+            # If setSmartButtonState was just logged for this device, skip duplicate log entry
+            if now - self._last_button_event_time.get(device_id, 0.0) > 1.0:
+                self.event_logger.log(
+                    device_name=dev_name,
+                    device_id=device_id,
+                    protocol="zigbee",
+                    event_type="button_press",
+                    title="Doorbell Button Pressed",
+                    detail=f"Doorbell press detected on '{dev_name}'. Dispatched to Alexa / Google Home.",
+                    icon="🔔",
+                    status="success",
+                )
         elif action == "motion":
             is_motion = value.get("state") == "detected"
             if is_motion:
@@ -332,7 +355,6 @@ class SinricHubBridge:
             "cause": {"type": "PHYSICAL_INTERACTION"},
             "createdAt": int(time.time()),
             "deviceId": device_id,
-            "replyToken": str(uuid.uuid4()),
             "type": "event",
             "value": value,
         }
@@ -490,7 +512,7 @@ class SinricHubBridge:
                         for _ in range(num):
                             if idx + 8 > len(pkt):
                                 break
-                            evt_type, addr_type = pkt[idx], pkt[idx + 1]
+                            _evt_type, _addr_type = pkt[idx], pkt[idx + 1]
                             addr_bytes = pkt[idx + 2 : idx + 8]
                             mac = ":".join("%02X" % b for b in reversed(addr_bytes))
                             idx += 8

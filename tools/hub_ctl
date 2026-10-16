@@ -67,6 +67,13 @@ Activity & Event Log Commands:
 MQTT & Network Commands:
   mqtt-status              Show local Mosquitto MQTT broker status and connection
 
+Automation Commands:
+  automations              List all active local automation rules
+  add-automation <json>    Create or update an automation rule
+  delete-automation <id>   Delete an automation rule by ID
+  toggle-automation <id> [on|off]  Enable or disable an automation rule
+  test-automation <id>     Manually test trigger an automation rule
+
 Backup & Snapshot Commands:
   backup                   Create a daily configuration and telemetry snapshot to /data/backup/
   list-backups             List available configuration snapshots
@@ -338,6 +345,46 @@ def main():
     elif cmd in ("expand-storage", "mount-data"):
         os.system("/etc/init.d/iot-storage enable 2>/dev/null; /etc/init.d/iot-storage start 2>/dev/null")
         res = {"success": True, "message": "Storage expansion service triggered (/data mounted)"}
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("automations", "list-automations"):
+        res = send_command({"cmd": "list_automations"})
+        print(json.dumps(res, indent=2))
+
+    elif cmd in ("add-automation", "save-automation"):
+        if len(sys.argv) < 3:
+            print("Error: JSON rule required", file=sys.stderr)
+            sys.exit(1)
+        try:
+            rule_data = json.loads(sys.argv[2])
+            res = send_command({"cmd": "save_automation", "rule": rule_data})
+            print(json.dumps(res, indent=2))
+        except json.JSONDecodeError as e:
+            print(f"Error parsing JSON: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    elif cmd in ("delete-automation", "remove-automation"):
+        if len(sys.argv) < 3:
+            print("Error: rule ID required", file=sys.stderr)
+            sys.exit(1)
+        res = send_command({"cmd": "delete_automation", "id": sys.argv[2]})
+        print(json.dumps(res, indent=2))
+
+    elif cmd == "toggle-automation":
+        if len(sys.argv) < 3:
+            print("Error: rule ID required", file=sys.stderr)
+            sys.exit(1)
+        enabled = True
+        if len(sys.argv) > 3:
+            enabled = sys.argv[3].lower() in ("1", "true", "on", "yes", "enable")
+        res = send_command({"cmd": "toggle_automation", "id": sys.argv[2], "enabled": enabled})
+        print(json.dumps(res, indent=2))
+
+    elif cmd == "test-automation":
+        if len(sys.argv) < 3:
+            print("Error: rule ID required", file=sys.stderr)
+            sys.exit(1)
+        res = send_command({"cmd": "test_automation", "id": sys.argv[2]})
         print(json.dumps(res, indent=2))
 
     else:

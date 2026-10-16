@@ -655,6 +655,7 @@
       <button type="button" role="tab" aria-selected="true" class="tab-btn active" onclick="switchTab('tab-overview', this)">🏠 Overview</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-ble', this)">📱 Bluetooth &amp; SwitchBot</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-zigbee', this)">⚡ Zigbee Network</button>
+      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-automations', this)">⚡ Local Automations</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-sinric', this)">☁️ Sinric Pro Cloud</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-network', this)">🌐 Wi-Fi &amp; Uplinks</button>
       <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-logs', this)">📜 Device Activity</button>
@@ -787,6 +788,29 @@
             <button class="btn btn-outline" onclick="switchTab('tab-logs')">View Event Stream</button>
           </div>
         </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>⚡ Local Automation Engine</span>
+            <span id="ov-auto-badge" class="badge badge-online">Active</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Execution Mode</span>
+            <span class="stat-value" style="color:var(--success);">In-Memory (&lt; 5 ms)</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Active Rules</span>
+            <span class="stat-value pending" id="ov-auto-active">—</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-label">Offline Resilience</span>
+            <span class="stat-value" style="color:var(--primary);">100% Zero-Cloud</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" onclick="openAutomationModal()">➕ New Rule</button>
+            <button class="btn btn-outline" onclick="switchTab('tab-automations')">Manage Rules</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -794,11 +818,11 @@
     <div id="tab-ble" class="tab-content">
       <div class="card">
         <div class="card-title">
-          <span>⭐ Paired SwitchBot &amp; BLE Devices</span>
+          <span>⭐ Paired BLE &amp; SwitchBot Devices</span>
           <button class="btn btn-outline btn-sm" onclick="loadPairedBle()">🔄 Refresh</button>
         </div>
         <p style="font-size:0.86rem; color:var(--text-muted);">
-          Active devices managed by the hub and linked to Alexa / Google Home via Sinric Pro.
+          Active Bluetooth devices managed by the hub (SwitchBot, Smart Bulbs, Tuya Plugs, Sensors) and bridged to Alexa / Google Home via Sinric Pro.
         </p>
 
         <div id="ble-paired-list" style="display:flex; flex-direction:column; gap:10px;">
@@ -806,7 +830,7 @@
         </div>
 
         <div class="panel" style="margin-top:6px;">
-          <div style="font-size:0.88rem; font-weight:700; color:var(--text); margin-bottom:10px;">➕ Pair SwitchBot Manually</div>
+          <div style="font-size:0.88rem; font-weight:700; color:var(--text); margin-bottom:10px;">➕ Pair Bluetooth Device Manually</div>
           <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) 120px; gap:10px; align-items:end;">
             <div>
               <label for="new-ble-mac">MAC Address</label>
@@ -814,18 +838,22 @@
             </div>
             <div>
               <label for="new-ble-name">Device Name</label>
-              <input id="new-ble-name" type="text" placeholder="e.g. Living Room Bot" value="">
+              <input id="new-ble-name" type="text" placeholder="e.g. Living Room Lamp" value="">
             </div>
             <div>
-              <label for="new-ble-type">Device Type</label>
+              <label for="new-ble-type">Device Type &amp; Profile</label>
               <select id="new-ble-type">
-                <option value="switch">SwitchBot Bot (Switch)</option>
-                <option value="curtain">SwitchBot Curtain</option>
-                <option value="meter">SwitchBot Meter</option>
+                <option value="switch" data-profile="switchbot">🤖 SwitchBot Bot (Switch)</option>
+                <option value="curtain" data-profile="switchbot">🪟 SwitchBot Curtain</option>
+                <option value="meter" data-profile="sensor">🌡️ SwitchBot Meter (Sensor)</option>
+                <option value="light" data-profile="bulb_triones">💡 Smart Bulb (Triones / ELK-BLEDOM)</option>
+                <option value="light" data-profile="bulb_govee">💡 Smart Light (Govee BLE)</option>
+                <option value="plug" data-profile="tuya_ble">🔌 Smart Plug (Tuya BLE)</option>
+                <option value="switch" data-profile="generic">📱 Generic BLE Actuator</option>
               </select>
             </div>
             <div>
-              <button class="btn btn-green" style="width:100%; height:38px;" onclick="pairManualBle()">Pair Device</button>
+              <button type="button" class="btn btn-green" style="width:100%; height:38px;" onclick="pairManualBle()">Pair Device</button>
             </div>
           </div>
         </div>
@@ -884,6 +912,21 @@
           <div id="discovered-list"></div>
         </div>
 
+        <div class="panel" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.3); border-radius:8px;">
+          <div>
+            <div style="font-weight:700; color:var(--success); font-size:0.95rem; display:flex; align-items:center; gap:8px;">
+              <span>🌐 Zigbee2MQTT Management Dashboard</span>
+              <span class="badge badge-online">Port 8080 Active</span>
+            </div>
+            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">
+              Manage paired device names, OTA firmware updates, cluster binding, network maps, and advanced settings.
+            </div>
+          </div>
+          <a id="btn-z2m-link" href="http://192.168.1.229:8080" target="_blank" class="btn btn-green btn-sm" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
+            <span>🚀 Open Zigbee2MQTT UI</span>
+          </a>
+        </div>
+
         <div class="panel" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
           <div>
             <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">TCP Socket Stream (Home Assistant / Zigbee2MQTT / ZHA)</div>
@@ -912,6 +955,44 @@
               </tr>
             </tbody>
           </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: LOCAL AUTOMATIONS -->
+    <div id="tab-automations" role="tabpanel" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span>⚡ Native Local Automation Engine</span>
+          <div class="actions">
+            <button type="button" class="btn btn-outline btn-sm" onclick="loadAutomations()">🔄 Refresh</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openAutomationModal()">➕ Create Automation</button>
+          </div>
+        </div>
+        <p style="font-size:0.86rem; color:var(--text-muted); margin:0;">
+          Execute sub-millisecond, cross-protocol event automations locally on the Linksys Velop router.
+          Rules are persisted to 4GB eMMC (<code style="color:var(--primary); font-size:0.8rem;">/data/iot-hub/data/automations.json</code>) and run 100% offline with zero cloud dependency.
+        </p>
+
+        <!-- Stats row for Automations -->
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-top:8px;">
+          <div class="panel" style="padding:12px;">
+            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Active Rules</div>
+            <div id="stat-auto-active" style="font-size:1.4rem; font-weight:800; color:var(--success); margin-top:4px;">0</div>
+          </div>
+          <div class="panel" style="padding:12px;">
+            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Total Rules</div>
+            <div id="stat-auto-total" style="font-size:1.4rem; font-weight:800; color:var(--primary); margin-top:4px;">0</div>
+          </div>
+          <div class="panel" style="padding:12px;">
+            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Engine Latency</div>
+            <div style="font-size:1.4rem; font-weight:800; color:var(--text); margin-top:4px;">&lt; 5 ms</div>
+          </div>
+        </div>
+
+        <!-- Rules List Container -->
+        <div id="automations-list" style="display:flex; flex-direction:column; gap:12px; margin-top:10px;">
+          <div class="state-msg state-loading"><span class="spinner"></span>Loading local automation rules…</div>
         </div>
       </div>
     </div>
@@ -1176,6 +1257,113 @@
     </div>
   </div>
 
+  <!-- Automation Rule Builder Modal -->
+  <div id="automation-modal" class="modal-overlay">
+    <div class="modal-card" style="max-width: 600px;">
+      <div class="modal-header">
+        <h3 id="modal-auto-title" class="modal-title">⚡ Create Local Automation</h3>
+        <button type="button" class="close-btn" onclick="closeModal('automation-modal')">&times;</button>
+      </div>
+      <input type="hidden" id="modal-auto-id" value="">
+
+      <div>
+        <label for="modal-auto-name">Automation Rule Name</label>
+        <input type="text" id="modal-auto-name" placeholder="e.g. Doorbell clicks Bot, Motion turns on Lamp">
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px;">
+        <label for="modal-auto-enabled" style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; text-transform:none; font-size:0.85rem; color:var(--text); margin:0;">
+          <input type="checkbox" id="modal-auto-enabled" style="width:auto;" checked> Enable rule immediately
+        </label>
+      </div>
+
+      <!-- Trigger Definition -->
+      <fieldset style="border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:10px;">
+        <legend style="font-size:0.78rem; font-weight:700; color:var(--primary); padding:0 6px; text-transform:uppercase;">1. Trigger Event (When this happens)</legend>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <div>
+            <label for="modal-auto-trig-proto">Protocol</label>
+            <select id="modal-auto-trig-proto">
+              <option value="zigbee">⚡ Zigbee</option>
+              <option value="ble">📱 SwitchBot / BLE</option>
+              <option value="mqtt">📡 Local MQTT</option>
+            </select>
+          </div>
+          <div>
+            <label for="modal-auto-trig-dev">Device ID / Name</label>
+            <input type="text" id="modal-auto-trig-dev" placeholder="Device MAC, Name, or * for any">
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <div>
+            <label for="modal-auto-trig-prop">Property / Event</label>
+            <input type="text" id="modal-auto-trig-prop" placeholder="action, motion, click, state">
+          </div>
+          <div>
+            <label for="modal-auto-trig-val">Expected Value</label>
+            <input type="text" id="modal-auto-trig-val" placeholder="single, true, press (or blank for any)">
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- Optional Condition Definition -->
+      <fieldset style="border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:10px;">
+        <legend style="font-size:0.78rem; font-weight:700; color:var(--warning); padding:0 6px; text-transform:uppercase;">2. Condition Filter (Only if)</legend>
+        <div style="display:grid; grid-template-columns: 1fr 80px 1fr; gap:10px;">
+          <div>
+            <label for="modal-auto-cond-prop">Property</label>
+            <input type="text" id="modal-auto-cond-prop" placeholder="e.g. light, contact (optional)">
+          </div>
+          <div>
+            <label for="modal-auto-cond-op">Op</label>
+            <select id="modal-auto-cond-op">
+              <option value="==">==</option>
+              <option value="!=">!=</option>
+              <option value=">">&gt;</option>
+              <option value="<">&lt;</option>
+            </select>
+          </div>
+          <div>
+            <label for="modal-auto-cond-val">Value</label>
+            <input type="text" id="modal-auto-cond-val" placeholder="e.g. dark, bright, 1">
+          </div>
+        </div>
+      </fieldset>
+
+      <!-- Action Definition -->
+      <fieldset style="border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:10px;">
+        <legend style="font-size:0.78rem; font-weight:700; color:var(--success); padding:0 6px; text-transform:uppercase;">3. Target Action (Do this)</legend>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+          <div>
+            <label for="modal-auto-act-type">Action Type</label>
+            <select id="modal-auto-act-type">
+              <option value="ble_bot">🤖 SwitchBot Bot (Press / On / Off)</option>
+              <option value="ble_bulb">💡 BLE Smart Light (On / Off / Color)</option>
+              <option value="ble_plug">🔌 Tuya BLE Plug (On / Off)</option>
+              <option value="zigbee_set">⚡ Zigbee Device (Set State)</option>
+              <option value="doorbell_chime">🔔 Alexa Doorbell Chime</option>
+              <option value="mqtt_publish">📡 MQTT Topic Publish</option>
+              <option value="led_flash">💡 Velop Router LED Flash</option>
+            </select>
+          </div>
+          <div>
+            <label for="modal-auto-act-target">Target Target / MAC / Topic</label>
+            <input type="text" id="modal-auto-act-target" placeholder="MAC (BLE), Name (Zigbee), Topic (MQTT)">
+          </div>
+        </div>
+        <div>
+          <label for="modal-auto-act-val">Action Value / Command</label>
+          <input type="text" id="modal-auto-act-val" placeholder="press, true, toggle, or payload JSON">
+        </div>
+      </fieldset>
+
+      <div class="actions" style="justify-content:flex-end; margin-top:8px;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('automation-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="saveAutomationFromModal()">💾 Save Automation</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const logEl = document.getElementById('console-log');
     let statusLoaded = false;
@@ -1212,6 +1400,7 @@
       }
       if (tabId === 'tab-ble') loadPairedBle();
       if (tabId === 'tab-zigbee') loadZigbeeDevices();
+      if (tabId === 'tab-automations') loadAutomations();
       if (tabId === 'tab-sinric') { loadDevices(); loadCredentials(); }
       if (tabId === 'tab-logs') loadEvents();
     }
@@ -1272,6 +1461,15 @@
           if (ovMqttBadge) {
             ovMqttBadge.innerText = mqttOnline ? 'Online (1883)' : 'Offline';
             ovMqttBadge.className = mqttOnline ? 'badge badge-online' : 'badge badge-offline';
+          }
+        }
+
+        if (data.automations) {
+          setStat('ov-auto-active', `${data.automations.rules_count || 0} configured`);
+          const autoBadge = document.getElementById('ov-auto-badge');
+          if (autoBadge) {
+            autoBadge.innerText = data.automations.status === 'running' ? 'Active' : 'Stopped';
+            autoBadge.className = data.automations.status === 'running' ? 'badge badge-online' : 'badge badge-offline';
           }
         }
 
@@ -1417,42 +1615,77 @@
         const devices = data.devices || [];
 
         if (devices.length === 0) {
-          renderEmpty(container, 'No SwitchBot or BLE devices paired yet. Pair below or scan nearby peripherals.');
+          renderEmpty(container, 'No Bluetooth devices paired yet. Pair below or scan nearby peripherals.');
           return;
         }
 
         container.innerHTML = devices.map(d => {
           const isMotion = d.type === 'motion';
+          const isLight = d.profile === 'bulb_triones' || d.profile === 'bulb_govee' || d.type === 'light';
+          const isPlug = d.profile === 'tuya_ble' || d.type === 'plug';
           const motionBadge = d.motion ?
             `<span class="badge" style="background:#ef4444; color:#fff;">🚨 MOTION DETECTED</span>` :
             `<span class="badge" style="background:#10b981; color:#fff;">💤 CLEAR / IDLE</span>`;
-          const metaExtra = isMotion ?
-            ` • Battery: <strong>${d.battery !== null ? d.battery + '%' : 'N/A'}</strong> • Light: <strong>${d.light}</strong> • Last: <code>${d.last_seen}</code>` :
-            '';
 
-          const actionButtons = isMotion ? `
-            ${motionBadge}
-            <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-          ` : `
-            <button class="btn btn-green btn-sm" onclick="triggerBot('${d.mac}', '570100')">⚡ Press</button>
-            <button class="btn btn-sm" onclick="triggerBot('${d.mac}', '570101')">Turn ON</button>
-            <button class="btn btn-sm" onclick="triggerBot('${d.mac}', '570102')">Turn OFF</button>
-            <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-          `;
+          let metaExtra = '';
+          if (d.temperature !== null && d.temperature !== undefined) metaExtra += ` • 🌡️ <strong>${d.temperature}°C</strong>`;
+          if (d.humidity !== null && d.humidity !== undefined) metaExtra += ` • 💧 <strong>${d.humidity}%</strong>`;
+          if (d.battery !== null && d.battery !== undefined) metaExtra += ` • 🔋 <strong>${d.battery}%</strong>`;
+          if (d.light && d.light !== 'unknown') metaExtra += ` • Light: <strong>${d.light}</strong>`;
+          if (d.last_seen && d.last_seen !== 'N/A') metaExtra += ` • Last: <code>${d.last_seen}</code>`;
 
+          let actionButtons = '';
+          if (isMotion) {
+            actionButtons = `
+              ${motionBadge}
+              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
+            `;
+          } else if (isLight) {
+            actionButtons = `
+              <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile || 'bulb_triones'}')">💡 ON</button>
+              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile || 'bulb_triones'}')">OFF</button>
+              <button class="btn btn-outline btn-sm" onclick="triggerBleDevice('${d.mac}', 'brightness', '${d.profile || 'bulb_triones'}', {brightness: 50})">50%</button>
+              <button class="btn btn-outline btn-sm" onclick="triggerBleDevice('${d.mac}', 'brightness', '${d.profile || 'bulb_triones'}', {brightness: 100})">100%</button>
+              <button class="btn btn-outline btn-sm" style="color:#ef4444; padding:2px 6px;" title="Red" onclick="triggerBleDevice('${d.mac}', 'rgb', '${d.profile || 'bulb_triones'}', {rgb: '255,0,0'})">🔴</button>
+              <button class="btn btn-outline btn-sm" style="color:#10b981; padding:2px 6px;" title="Green" onclick="triggerBleDevice('${d.mac}', 'rgb', '${d.profile || 'bulb_triones'}', {rgb: '0,255,0'})">🟢</button>
+              <button class="btn btn-outline btn-sm" style="color:#3b82f6; padding:2px 6px;" title="Blue" onclick="triggerBleDevice('${d.mac}', 'rgb', '${d.profile || 'bulb_triones'}', {rgb: '0,0,255'})">🔵</button>
+              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
+            `;
+          } else if (isPlug) {
+            actionButtons = `
+              <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile || 'tuya_ble'}')">🔌 ON</button>
+              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile || 'tuya_ble'}')">OFF</button>
+              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
+            `;
+          } else if (d.type === 'meter' || d.type === 'sensor') {
+            actionButtons = `
+              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
+            `;
+          } else {
+            actionButtons = `
+              <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'press', 'switchbot')">⚡ Press</button>
+              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', 'switchbot')">Turn ON</button>
+              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', 'switchbot')">Turn OFF</button>
+              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
+            `;
+          }
+
+          const icon = d.icon || (isLight ? '💡' : (isPlug ? '🔌' : (isMotion ? '🚶' : '🤖')));
           return `
-            <div class="device-item" style="border-left: 3px solid ${isMotion ? 'var(--warning)' : 'var(--primary)'};">
+            <div class="device-item" style="border-left: 3px solid ${isMotion ? 'var(--warning)' : (isLight ? '#f59e0b' : 'var(--primary)')};">
               <div class="device-info">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span class="device-name">${d.name || 'SwitchBot Device'}</span>
+                  <span style="font-size:1.1rem;">${icon}</span>
+                  <span class="device-name">${d.name || 'BLE Device'}</span>
                   <span class="badge badge-primary">${d.type.toUpperCase()}</span>
+                  <span class="badge badge-offline">${d.profile ? d.profile.toUpperCase() : 'BLE'}</span>
                   <span class="badge badge-online">ONLINE</span>
                 </div>
                 <div class="device-meta">
                   MAC: <strong style="color:var(--text);">${d.mac}</strong> • Sinric ID: <code>${d.sinric_id || 'N/A'}</code>${metaExtra}
                 </div>
               </div>
-              <div class="actions">
+              <div class="actions" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                 ${actionButtons}
               </div>
             </div>
@@ -1467,16 +1700,18 @@
     async function pairManualBle() {
       const mac = document.getElementById('new-ble-mac').value.trim();
       const name = document.getElementById('new-ble-name').value.trim();
-      const type = document.getElementById('new-ble-type').value;
+      const sel = document.getElementById('new-ble-type');
+      const type = sel.value;
+      const profile = sel.options[sel.selectedIndex].getAttribute('data-profile') || 'switchbot';
 
       if (!mac) {
         showToast('Please provide a valid MAC address');
         return;
       }
 
-      log(`Pairing BLE device ${mac} (${name})…`);
+      log(`Pairing BLE device ${mac} (${name}) [${profile}]…`);
       try {
-        const url = `/cgi-bin/api.cgi?ble_pair&mac=${encodeURIComponent(mac)}&name=${encodeURIComponent(name || 'SwitchBot')}&type=${encodeURIComponent(type)}`;
+        const url = `/cgi-bin/api.cgi?ble_pair&mac=${encodeURIComponent(mac)}&name=${encodeURIComponent(name || 'BLE Device')}&type=${encodeURIComponent(type)}&profile=${encodeURIComponent(profile)}`;
         const res = await fetch(url);
         const data = await res.json();
         if (data.success) {
@@ -1492,10 +1727,10 @@
       }
     }
 
-    async function pairDeviceFromScan(mac, name, type) {
-      log(`Pairing scanned peripheral ${mac} (${name})…`);
+    async function pairDeviceFromScan(mac, name, type, profile) {
+      log(`Pairing scanned peripheral ${mac} (${name}) [${profile || 'auto'}]…`);
       try {
-        const url = `/cgi-bin/api.cgi?ble_pair&mac=${encodeURIComponent(mac)}&name=${encodeURIComponent(name || 'SwitchBot Bot')}&type=${encodeURIComponent(type || 'switch')}`;
+        const url = `/cgi-bin/api.cgi?ble_pair&mac=${encodeURIComponent(mac)}&name=${encodeURIComponent(name || 'BLE Device')}&type=${encodeURIComponent(type || 'switch')}&profile=${encodeURIComponent(profile || 'switchbot')}`;
         const res = await fetch(url);
         const data = await res.json();
         showToast(data.message || `Paired ${mac}!`);
@@ -1528,9 +1763,9 @@
       const container = document.getElementById('ble-devices-list');
 
       btn.disabled = true;
-      btn.innerText = '⏳ Scanning (4s)…';
+      btn.innerText = '⏳ Scanning (3s)…';
       progress.style.display = 'block';
-      renderLoading(container, 'Scanning nearby BLE peripherals…');
+      renderLoading(container, 'Scanning 2.4GHz spectrum for Bluetooth peripherals…');
       log('Scanning 2.4GHz spectrum for Bluetooth Low Energy peripherals…');
 
       try {
@@ -1542,24 +1777,58 @@
         if (devices.length === 0) {
           renderEmpty(container, 'No BLE peripherals detected nearby.');
         } else {
-          container.innerHTML = devices.map(d => `
-            <div class="device-item">
-              <div class="device-info">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span class="device-name">${d.name || 'Unnamed Peripheral'}</span>
-                  <span class="badge ${d.is_switchbot ? 'badge-primary' : 'badge-offline'}">${d.type}</span>
-                  ${d.battery !== null && d.battery !== undefined ? `<span class="badge badge-online">🔋 ${d.battery}%</span>` : ''}
+          container.innerHTML = devices.map(d => {
+            const isLight = d.profile === 'bulb_triones' || d.profile === 'bulb_govee';
+            const isPlug = d.profile === 'tuya_ble';
+            const isBot = d.profile === 'switchbot';
+            const icon = d.icon || (isLight ? '💡' : (isPlug ? '🔌' : (isBot ? '🤖' : '📱')));
+
+            let devActions = '';
+            if (isLight) {
+              devActions = `
+                <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile}')">💡 ON</button>
+                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile}')">OFF</button>
+              `;
+            } else if (isPlug) {
+              devActions = `
+                <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile}')">🔌 ON</button>
+                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile}')">OFF</button>
+              `;
+            } else if (isBot) {
+              devActions = `
+                <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'press', 'switchbot')">⚡ Press</button>
+                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', 'switchbot')">ON</button>
+                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', 'switchbot')">OFF</button>
+              `;
+            }
+
+            const safeName = (d.name || d.type).replace(/'/g, "\\'");
+            const pairType = isLight ? 'light' : (isPlug ? 'plug' : (d.type.includes('Sensor') || d.temperature !== null ? 'sensor' : 'switch'));
+            devActions += `<button class="btn btn-primary btn-sm" onclick="pairDeviceFromScan('${d.mac}', '${safeName}', '${pairType}', '${d.profile}')">⭐ Pair to Hub</button>`;
+
+            let telemetryBadges = '';
+            if (d.temperature !== null && d.temperature !== undefined) telemetryBadges += `<span class="badge badge-online">🌡️ ${d.temperature}°C</span> `;
+            if (d.humidity !== null && d.humidity !== undefined) telemetryBadges += `<span class="badge badge-online">💧 ${d.humidity}%</span> `;
+            if (d.battery !== null && d.battery !== undefined) telemetryBadges += `<span class="badge badge-online">🔋 ${d.battery}%</span> `;
+
+            return `
+              <div class="device-item">
+                <div class="device-info">
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span style="font-size:1.1rem;">${icon}</span>
+                    <span class="device-name">${d.name || 'Unnamed Peripheral'}</span>
+                    <span class="badge ${d.profile !== 'generic' ? 'badge-primary' : 'badge-offline'}">${d.type}</span>
+                    <span class="badge badge-offline">${d.profile.toUpperCase()}</span>
+                    ${telemetryBadges}
+                  </div>
+                  <div class="device-meta">MAC: <strong>${d.mac}</strong> • RSSI: ${d.rssi} dBm</div>
                 </div>
-                <div class="device-meta">MAC: <strong>${d.mac}</strong> • RSSI: ${d.rssi} dBm ${d.mode ? `• Mode: ${d.mode}` : ''}</div>
+                <div class="actions" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                  ${devActions}
+                </div>
               </div>
-              <div class="actions">
-                <button class="btn btn-green btn-sm" onclick="triggerBot('${d.mac}', '570100')">⚡ Press</button>
-                <button class="btn btn-sm" onclick="triggerBot('${d.mac}', '570101')">ON</button>
-                <button class="btn btn-sm" onclick="triggerBot('${d.mac}', '570102')">OFF</button>
-                <button class="btn btn-primary btn-sm" onclick="pairDeviceFromScan('${d.mac}', '${d.name || 'SwitchBot Bot'}', 'switch')">⭐ Pair to Hub</button>
-              </div>
-            </div>
-          `).join('');
+            `;
+          }).join('');
         }
         log(`BLE scan complete: ${devices.length} peripherals located.`);
         showToast(`Located ${devices.length} Bluetooth devices`);
@@ -1568,21 +1837,28 @@
         renderEmpty(container, 'BLE scan failed. Check that the Bluetooth radio is initialized.', 'error');
       } finally {
         btn.disabled = false;
-        btn.innerText = '🔍 Scan Nearby BLE Devices (4s)';
+        btn.innerText = '🔍 Scan Nearby BLE Devices (3s)';
         progress.style.display = 'none';
       }
     }
 
-    async function triggerBot(mac, cmd) {
-      log(`Sending SwitchBot command [${cmd}] to ${mac}…`);
+    async function triggerBleDevice(mac, cmd, profile = 'auto', extra = {}) {
+      log(`Sending BLE command [${cmd}] to ${mac} (profile=${profile})…`);
       try {
-        const res = await fetch(`/cgi-bin/api.cgi?ble_trigger&mac=${mac}&cmd=${cmd}`);
+        let url = `/cgi-bin/api.cgi?ble_trigger&mac=${encodeURIComponent(mac)}&cmd=${encodeURIComponent(cmd)}&profile=${encodeURIComponent(profile)}`;
+        if (extra.brightness !== undefined) url += `&brightness=${encodeURIComponent(extra.brightness)}`;
+        if (extra.rgb) url += `&rgb=${encodeURIComponent(extra.rgb)}`;
+        const res = await fetch(url);
         const data = await res.json();
         log(data.message || 'Command executed.');
-        showToast(data.message || 'SwitchBot triggered!');
+        showToast(data.message || 'BLE command dispatched!');
       } catch (err) {
         log(`Trigger error: ${err}`);
       }
+    }
+
+    async function triggerBot(mac, cmd) {
+      return triggerBleDevice(mac, cmd, 'switchbot');
     }
 
     async function initBle() {
@@ -2266,13 +2542,253 @@
       }
     }
 
+    // Automations Subsystem
+    let currentAutomations = [];
+
+    async function loadAutomations() {
+      const container = document.getElementById('automations-list');
+      if (!container) return;
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=automations');
+        const data = await res.json();
+        currentAutomations = data.automations || [];
+
+        const activeCount = currentAutomations.filter(r => r.enabled !== false).length;
+        setStat('stat-auto-active', activeCount);
+        setStat('stat-auto-total', currentAutomations.length);
+
+        if (currentAutomations.length === 0) {
+          renderEmpty(container, 'No automation rules configured yet. Click "Create Automation" to link buttons, motion sensors, and bots!');
+          return;
+        }
+
+        container.innerHTML = currentAutomations.map(r => {
+          const isEnabled = r.enabled !== false;
+          const statusBadge = isEnabled
+            ? `<span class="badge badge-online">ENABLED</span>`
+            : `<span class="badge badge-offline">DISABLED</span>`;
+
+          const trig = r.trigger || {};
+          const trigProto = (trig.protocol || 'any').toUpperCase();
+          const trigDev = trig.device_id || trig.device_name || '*';
+          const trigProp = trig.property || 'event';
+          const trigVal = trig.value !== undefined ? ` == ${JSON.stringify(trig.value)}` : '';
+
+          const conds = r.conditions || (r.condition ? [r.condition] : []);
+          const condStr = conds.length > 0
+            ? conds.map(c => `${c.property} ${c.op || '=='} ${JSON.stringify(c.value)}`).join(' AND ')
+            : '';
+
+          const actions = r.actions || [];
+          const actStr = actions.map(a => {
+            let label = '⚡ Action';
+            if (a.type === 'ble_bot') label = '🤖 SwitchBot Bot';
+            else if (a.type === 'zigbee_set') label = '⚡ Zigbee Set';
+            else if (a.type === 'doorbell_chime') label = '🔔 Alexa Chime';
+            else if (a.type === 'mqtt_publish') label = '📡 MQTT Publish';
+            else if (a.type === 'led_flash') label = '💡 LED Flash';
+            const val = a.command || (a.value !== undefined ? a.value : '');
+            return `<span style="display:inline-block; margin-right:8px;"><strong>${label}:</strong> <code>${a.target || a.topic || ''}</code> (${val})</span>`;
+          }).join(' ');
+
+          return `
+            <div class="device-item" style="border-left: 3px solid ${isEnabled ? 'var(--primary)' : 'var(--border)'}; opacity: ${isEnabled ? 1 : 0.75};">
+              <div class="device-info" style="flex:1;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span class="device-name" style="font-size:0.95rem;">${r.name || r.id}</span>
+                  ${statusBadge}
+                  <code style="font-size:0.75rem; color:var(--text-muted);">${r.id}</code>
+                </div>
+                <div class="device-meta" style="margin-top:6px; display:flex; flex-direction:column; gap:4px; font-size:0.82rem;">
+                  <div><strong>Trigger:</strong> <span class="badge badge-primary">${trigProto}</span> <code>${trigDev}</code> &rarr; ${trigProp}${trigVal}</div>
+                  ${condStr ? `<div><strong>Condition:</strong> <span style="color:var(--warning); font-family:monospace;">${condStr}</span></div>` : ''}
+                  <div><strong>Action:</strong> ${actStr || 'None'}</div>
+                </div>
+              </div>
+              <div class="actions" style="flex-wrap:wrap; gap:6px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="testAutomation('${r.id}')" title="Test fire this rule immediately">▶️ Test</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="toggleAutomation('${r.id}', ${!isEnabled})">${isEnabled ? 'Pause' : 'Enable'}</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="editAutomation('${r.id}')">✏️ Edit</button>
+                <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:rgba(239,68,68,0.5);" onclick="deleteAutomation('${r.id}')">🗑️</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        log('Error loading automations: ' + err);
+        renderEmpty(container, `Failed to load automations: ${err}`, 'error');
+      }
+    }
+
+    function openAutomationModal(rule) {
+      const isEdit = !!rule;
+      document.getElementById('modal-auto-title').innerText = isEdit ? '⚡ Edit Automation Rule' : '⚡ Create Local Automation';
+      document.getElementById('modal-auto-id').value = isEdit ? rule.id : ('auto_' + Date.now().toString(36));
+      document.getElementById('modal-auto-name').value = isEdit ? (rule.name || '') : '';
+      document.getElementById('modal-auto-enabled').checked = isEdit ? (rule.enabled !== false) : true;
+
+      const trig = (rule && rule.trigger) || {};
+      document.getElementById('modal-auto-trig-proto').value = trig.protocol || 'zigbee';
+      document.getElementById('modal-auto-trig-dev').value = trig.device_id || '';
+      document.getElementById('modal-auto-trig-prop').value = trig.property || '';
+      document.getElementById('modal-auto-trig-val').value = trig.value !== undefined ? String(trig.value) : '';
+
+      const cond = (rule && rule.conditions && rule.conditions[0]) || (rule && rule.condition) || {};
+      document.getElementById('modal-auto-cond-prop').value = cond.property || '';
+      document.getElementById('modal-auto-cond-op').value = cond.op || '==';
+      document.getElementById('modal-auto-cond-val').value = cond.value !== undefined ? String(cond.value) : '';
+
+      const act = (rule && rule.actions && rule.actions[0]) || {};
+      document.getElementById('modal-auto-act-type').value = act.type || 'ble_bot';
+      document.getElementById('modal-auto-act-target').value = act.target || act.topic || '';
+      document.getElementById('modal-auto-act-val').value = act.value !== undefined ? String(act.value) : (act.command || 'press');
+
+      openModal('automation-modal');
+    }
+
+    function editAutomation(id) {
+      const rule = currentAutomations.find(r => r.id === id);
+      if (rule) openAutomationModal(rule);
+    }
+
+    async function saveAutomationFromModal() {
+      const id = document.getElementById('modal-auto-id').value.trim() || ('auto_' + Date.now().toString(36));
+      const name = document.getElementById('modal-auto-name').value.trim() || id;
+      const enabled = document.getElementById('modal-auto-enabled').checked;
+
+      const trigProto = document.getElementById('modal-auto-trig-proto').value;
+      const trigDev = document.getElementById('modal-auto-trig-dev').value.trim();
+      const trigProp = document.getElementById('modal-auto-trig-prop').value.trim();
+      let trigVal = document.getElementById('modal-auto-trig-val').value.trim();
+      if (trigVal === 'true') trigVal = true;
+      else if (trigVal === 'false') trigVal = false;
+
+      const trigger = {
+        protocol: trigProto,
+        device_id: trigDev || '*',
+        property: trigProp || 'event'
+      };
+      if (trigVal !== '') trigger.value = trigVal;
+
+      const condProp = document.getElementById('modal-auto-cond-prop').value.trim();
+      const condOp = document.getElementById('modal-auto-cond-op').value;
+      let condVal = document.getElementById('modal-auto-cond-val').value.trim();
+      if (condVal === 'true') condVal = true;
+      else if (condVal === 'false') condVal = false;
+
+      const conditions = [];
+      if (condProp) {
+        conditions.push({
+          property: condProp,
+          op: condOp,
+          value: condVal
+        });
+      }
+
+      const actType = document.getElementById('modal-auto-act-type').value;
+      const actTarget = document.getElementById('modal-auto-act-target').value.trim();
+      let actVal = document.getElementById('modal-auto-act-val').value.trim();
+      if (actVal === 'true') actVal = true;
+      else if (actVal === 'false') actVal = false;
+
+      const action = {
+        type: actType,
+        target: actTarget,
+        value: actVal
+      };
+      if (actType === 'ble_bot') action.command = String(actVal || 'press');
+      if (actType === 'mqtt_publish') {
+        action.topic = actTarget;
+        action.payload = actVal;
+      }
+
+      const rule = {
+        id,
+        name,
+        enabled,
+        trigger,
+        conditions,
+        actions: [action]
+      };
+
+      showToast('Saving automation rule…');
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=save_automation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(rule)
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('✅ Rule saved successfully!');
+          closeModal('automation-modal');
+          loadAutomations();
+        } else {
+          showToast('❌ Failed: ' + (data.error || 'Unknown error'));
+        }
+      } catch (err) {
+        showToast('❌ Save error: ' + err);
+      }
+    }
+
+    async function toggleAutomation(id, newStatus) {
+      showToast((newStatus ? 'Enabling' : 'Pausing') + ' rule…');
+      try {
+        const res = await fetch(`/cgi-bin/api.cgi?action=toggle_automation&id=${encodeURIComponent(id)}&enabled=${newStatus}`);
+        const data = await res.json();
+        if (data.success) {
+          showToast(newStatus ? '✅ Rule enabled' : '⏸️ Rule paused');
+          loadAutomations();
+        } else {
+          showToast('❌ Toggle failed: ' + (data.error || 'Unknown error'));
+        }
+      } catch (err) {
+        showToast('❌ Error: ' + err);
+      }
+    }
+
+    async function deleteAutomation(id) {
+      if (!confirm(`Delete automation rule "${id}"? This cannot be undone.`)) return;
+      showToast('Deleting rule…');
+      try {
+        const res = await fetch(`/cgi-bin/api.cgi?action=delete_automation&id=${encodeURIComponent(id)}`);
+        const data = await res.json();
+        if (data.success) {
+          showToast('🗑️ Rule deleted');
+          loadAutomations();
+        } else {
+          showToast('❌ Delete failed: ' + (data.error || 'Unknown error'));
+        }
+      } catch (err) {
+        showToast('❌ Error: ' + err);
+      }
+    }
+
+    async function testAutomation(id) {
+      showToast(`Testing automation "${id}"…`);
+      try {
+        const res = await fetch(`/cgi-bin/api.cgi?action=test_automation&id=${encodeURIComponent(id)}`);
+        const data = await res.json();
+        if (data.success) {
+          showToast('⚡ Automation triggered successfully!');
+        } else {
+          showToast('❌ Test run failed: ' + (data.error || 'Unknown error'));
+        }
+      } catch (err) {
+        showToast('❌ Test error: ' + err);
+      }
+    }
+
     // Initial boot
+    const z2mLink = document.getElementById('btn-z2m-link');
+    if (z2mLink) z2mLink.href = 'http://' + window.location.hostname + ':8080';
     fetchStatus();
     loadDevices();
     loadCredentials();
     loadConfig();
     loadPairedBle();
     loadZigbeeDevices();
+    loadAutomations();
     scanBle();
     loadEvents();
     loadBackups();

@@ -22,7 +22,7 @@ start_service() {
     done
 
     procd_open_instance
-    procd_set_param command "$PROG" bridge --port "$PORT" --speed "$SPI_SPEED" --wake "$PIN_WAKE" --no-wake
+    procd_set_param command "$PROG" bridge --port "$PORT" --speed "$SPI_SPEED" --wake "$PIN_WAKE" --no-wake --ezsp-version 8
     procd_set_param respawn 3600 5 0
     procd_set_param stdout 1
     procd_set_param stderr 1

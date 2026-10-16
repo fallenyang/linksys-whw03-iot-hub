@@ -35,8 +35,9 @@ chmod 755 "$DATA_DIR/usr/sbin/em3581_btl_tool"
 cp "$REPO_DIR/tools/hub_ctl" "$DATA_DIR/usr/sbin/"
 chmod 755 "$DATA_DIR/usr/sbin/hub_ctl"
 
-cp "$REPO_DIR/tools/switchbot_ctl.py" "$DATA_DIR/usr/sbin/switchbot_ctl"
-chmod 755 "$DATA_DIR/usr/sbin/switchbot_ctl"
+cp "$REPO_DIR/tools/ble_ctl.py" "$DATA_DIR/usr/sbin/ble_ctl"
+chmod 755 "$DATA_DIR/usr/sbin/ble_ctl"
+ln -sf ble_ctl "$DATA_DIR/usr/sbin/switchbot_ctl"
 
 cp "$REPO_DIR/tools/ezsp-spi-flash" "$DATA_DIR/usr/sbin/"
 chmod 755 "$DATA_DIR/usr/sbin/ezsp-spi-flash"
@@ -173,7 +174,7 @@ BUNDLE_TMP="$(mktemp -d)"
 mkdir -p "$BUNDLE_TMP/linksys-iot-hub"
 # Copy all package contents and install script
 cp -a "$REPO_DIR/build/ezsp_spi_bridge" "$REPO_DIR/build/em3581_btl_tool" \
-      "$REPO_DIR/tools/hub_ctl" "$REPO_DIR/tools/switchbot_ctl.py" \
+      "$REPO_DIR/tools/hub_ctl" "$REPO_DIR/tools/ble_ctl.py" \
       "$REPO_DIR/tools/ezsp-spi-flash" "$REPO_DIR/tools/install.sh" "$BUNDLE_TMP/linksys-iot-hub/"
 
 mkdir -p "$BUNDLE_TMP/linksys-iot-hub/usr/sbin" \
@@ -188,7 +189,8 @@ mkdir -p "$BUNDLE_TMP/linksys-iot-hub/usr/sbin" \
 mv "$BUNDLE_TMP/linksys-iot-hub/ezsp_spi_bridge" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
 mv "$BUNDLE_TMP/linksys-iot-hub/em3581_btl_tool" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
 mv "$BUNDLE_TMP/linksys-iot-hub/hub_ctl" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
-mv "$BUNDLE_TMP/linksys-iot-hub/switchbot_ctl.py" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/switchbot_ctl"
+mv "$BUNDLE_TMP/linksys-iot-hub/ble_ctl.py" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/ble_ctl"
+ln -sf ble_ctl "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/switchbot_ctl"
 mv "$BUNDLE_TMP/linksys-iot-hub/ezsp-spi-flash" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
 
 cp -a "$REPO_DIR/init.d/"* "$BUNDLE_TMP/linksys-iot-hub/etc/init.d/"

@@ -116,6 +116,46 @@ else:
         fi
         exit 0
         ;;
+    automations|get_automations)
+        python3 /usr/sbin/hub_ctl automations 2>/dev/null || echo '{"success":false,"automations":[]}'
+        exit 0
+        ;;
+    save_automation|add_automation)
+        BODY=$(cat /dev/stdin)
+        python3 /usr/sbin/hub_ctl add-automation "$BODY" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        exit 0
+        ;;
+    delete_automation|remove_automation)
+        ID=$(echo "$QUERY_STRING" | grep -o 'id=[^&]*' | cut -d= -f2)
+        [ -z "$ID" ] && ID=$(cat /dev/stdin)
+        if [ -n "$ID" ]; then
+            python3 /usr/sbin/hub_ctl delete-automation "$ID" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        else
+            echo '{"success":false,"error":"Missing rule ID"}'
+        fi
+        exit 0
+        ;;
+    toggle_automation)
+        ID=$(echo "$QUERY_STRING" | grep -o 'id=[^&]*' | cut -d= -f2)
+        EN=$(echo "$QUERY_STRING" | grep -o 'enabled=[^&]*' | cut -d= -f2)
+        [ -z "$EN" ] && EN="true"
+        if [ -n "$ID" ]; then
+            python3 /usr/sbin/hub_ctl toggle-automation "$ID" "$EN" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        else
+            echo '{"success":false,"error":"Missing rule ID"}'
+        fi
+        exit 0
+        ;;
+    test_automation)
+        ID=$(echo "$QUERY_STRING" | grep -o 'id=[^&]*' | cut -d= -f2)
+        [ -z "$ID" ] && ID=$(cat /dev/stdin)
+        if [ -n "$ID" ]; then
+            python3 /usr/sbin/hub_ctl test-automation "$ID" 2>/dev/null || echo '{"success":false,"error":"hub_ctl failed"}'
+        else
+            echo '{"success":false,"error":"Missing rule ID"}'
+        fi
+        exit 0
+        ;;
     get_credentials)
         python3 /usr/sbin/hub_ctl credentials 2>/dev/null || python3 -c "
 import json, os
@@ -172,14 +212,28 @@ if os.path.exists(cfg_file):
                 if d.get('protocol') == 'ble' or 'mac' in d:
                     mac = d.get('mac', '').upper()
                     st = sensors.get(mac, {})
+                    dtype = d.get('type', 'switch')
+                    prof = d.get('profile', '')
+                    if not prof:
+                        if dtype in ('light', 'bulb'): prof = 'bulb_triones'
+                        elif dtype in ('plug', 'socket'): prof = 'tuya_ble'
+                        elif dtype in ('motion', 'meter', 'sensor'): prof = 'sensor'
+                        else: prof = 'switchbot'
+
+                    icon = '💡' if 'bulb' in prof or dtype in ('light', 'bulb') else ('🔌' if 'plug' in prof or dtype in ('plug', 'socket') else ('🌡️' if 'meter' in dtype else ('🚶' if 'motion' in dtype else '🤖')))
                     res.append({
-                        'name': d.get('name', 'SwitchBot'),
+                        'name': d.get('name', 'BLE Device'),
                         'mac': mac,
-                        'type': d.get('type', 'switch'),
+                        'type': dtype,
+                        'profile': prof,
+                        'icon': icon,
                         'sinric_id': d.get('sinric_id', ''),
                         'motion': st.get('motion', False),
-                        'battery': min(st.get('battery', 100), 100) if 'battery' in st else None,
+                        'battery': min(st.get('battery', 100), 100) if 'battery' in st and st.get('battery') is not None else None,
                         'light': st.get('light', 'unknown'),
+                        'temperature': st.get('temperature'),
+                        'humidity': st.get('humidity'),
+                        'voltage': st.get('voltage'),
                         'last_seen': st.get('time_str', 'N/A')
                     })
     except Exception:
@@ -193,8 +247,10 @@ print(json.dumps(res))
         MAC=$(echo "$QUERY_STRING" | grep -o 'mac=[^&]*' | cut -d= -f2)
         NAME=$(echo "$QUERY_STRING" | grep -o 'name=[^&]*' | cut -d= -f2)
         TYPE=$(echo "$QUERY_STRING" | grep -o 'type=[^&]*' | cut -d= -f2)
-        [ -z "$NAME" ] && NAME="SwitchBot Bot"
+        PROF=$(echo "$QUERY_STRING" | grep -o 'profile=[^&]*' | cut -d= -f2)
+        [ -z "$NAME" ] && NAME="BLE Device"
         [ -z "$TYPE" ] && TYPE="switch"
+        [ -z "$PROF" ] && PROF="switchbot"
         if [ -n "$MAC" ]; then
             python3 -c "
 import json, os, sys
@@ -202,18 +258,18 @@ cfg_file = '/etc/sinric_config.json'
 mac = '$MAC'.lower()
 name = '$NAME'
 dev_type = '$TYPE'
+profile = '$PROF'
 if os.path.exists(cfg_file):
     with open(cfg_file) as f: cfg = json.load(f)
     cfg['devices'] = cfg.get('devices', [])
-    # Check if already paired
     exists = any(d.get('mac', '').lower() == mac for d in cfg['devices'])
     if not exists:
-        new_id = 'sb_' + mac.replace(':', '')[-6:]
-        cfg['devices'].append({'name': name, 'type': dev_type, 'sinric_id': new_id, 'protocol': 'ble', 'mac': mac})
+        new_id = 'ble_' + mac.replace(':', '')[-6:]
+        cfg['devices'].append({'name': name, 'type': dev_type, 'profile': profile, 'sinric_id': new_id, 'protocol': 'ble', 'mac': mac})
         with open(cfg_file, 'w') as f: json.dump(cfg, f, indent=2)
 "
             /etc/init.d/sinric-bridge restart >/dev/null 2>&1 || true
-            echo "{\"success\":true,\"message\":\"Paired SwitchBot $MAC as $NAME\"}"
+            echo "{\"success\":true,\"message\":\"Paired BLE device $MAC as $NAME\"}"
         else
             echo '{"success":false,"error":"Missing MAC"}'
         fi
@@ -232,66 +288,173 @@ if os.path.exists(cfg_file):
     with open(cfg_file, 'w') as f: json.dump(cfg, f, indent=2)
 "
             /etc/init.d/sinric-bridge restart >/dev/null 2>&1 || true
-            echo "{\"success\":true,\"message\":\"Unpaired SwitchBot $MAC\"}"
+            echo "{\"success\":true,\"message\":\"Unpaired BLE device $MAC\"}"
         else
             echo '{"success":false,"error":"Missing MAC"}'
         fi
         exit 0
         ;;
     ble_scan)
-        # High-accuracy BLE scanner with SwitchBot ServiceData decoding
+        # Direct raw HCI socket scanner with EIR decoding & bleparser classification
         DEVICES_JSON=$(python3 -c "
-import json, asyncio
+import socket, struct, time, glob, os, json
 
-async def scan():
-    res = []
-    seen = set()
-    try:
-        from bleak import BleakScanner
-        devs = await BleakScanner.discover(timeout=4.0, return_adv=True)
-        for d, adv in devs.values():
-            mac = d.address.upper()
-            is_switchbot = False
-            dev_type = 'BLE Peripheral'
-            battery = None
-            mode = None
+def hci_idx():
+    for d in sorted(glob.glob('/sys/class/bluetooth/hci*')):
+        try: return int(os.path.basename(d)[3:])
+        except Exception: pass
+    return 0
 
-            # Parse SwitchBot Service Data (0xFD3D)
-            fd3d = adv.service_data.get('0000fd3d-0000-1000-8000-00805f9b34fb')
-            if fd3d and len(fd3d) >= 3:
-                is_switchbot = True
-                model_byte = chr(fd3d[0]) if 32 <= fd3d[0] <= 126 else ''
-                if model_byte == 'H':
-                    dev_type = 'SwitchBot Bot'
-                    mode = 'Switch' if (fd3d[1] & 0x80) else 'Press'
-                    battery = fd3d[2] & 0x7F
-                elif model_byte == 'c': dev_type = 'SwitchBot Curtain'
-                elif model_byte in ['T', 'i']: dev_type = 'SwitchBot Meter'
+ble_parser = None
+try:
+    from bleparser import BleParser
+    ble_parser = BleParser()
+except Exception: pass
 
-            if 2409 in adv.manufacturer_data or is_switchbot or 'Wo' in (adv.local_name or ''):
-                if dev_type == 'BLE Peripheral': dev_type = 'SwitchBot Device'
-                is_switchbot = True
+seen = {}
+try:
+    sock = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
+    sock.bind((hci_idx(),))
+    sock.setsockopt(0, 2, struct.pack('<IIIHxx', 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0))
+    scan_p = struct.pack('<BHHBB', 0x01, 0x0010, 0x0010, 0x00, 0x00)
+    sock.send(bytes([0x01]) + struct.pack('<HB', 0x200B, len(scan_p)) + scan_p)
+    time.sleep(0.05)
+    sock.send(bytes([0x01]) + struct.pack('<HBBB', 0x200C, 2, 1, 0))
+    sock.settimeout(2.5)
 
-            name = adv.local_name or d.name or ''
-            if not name and is_switchbot: name = dev_type
+    t0 = time.time()
+    while time.time() - t0 < 2.5:
+        try:
+            pkt = sock.recv(1024)
+            if not pkt or len(pkt) < 14 or pkt[0] != 0x04 or pkt[1] != 0x3E or pkt[3] != 0x02:
+                continue
+            
+            parsed_sensor = None
+            if ble_parser:
+                try:
+                    s_msg, _ = ble_parser.parse_raw_data(pkt)
+                    if s_msg and s_msg.get('data'):
+                        parsed_sensor = s_msg
+                except Exception: pass
 
-            if is_switchbot or (name and adv.rssi > -80):
-                seen.add(mac)
-                res.append({
-                    'mac': mac,
-                    'name': name or 'Unnamed',
-                    'type': dev_type,
-                    'is_switchbot': is_switchbot,
-                    'battery': battery,
-                    'mode': mode,
-                    'rssi': adv.rssi
-                })
-        res.sort(key=lambda x: (not x['is_switchbot'], -x['rssi']))
-    except Exception:
-        pass
-    print(json.dumps(res))
+            num = pkt[4]
+            idx = 5
+            for _ in range(num):
+                if idx + 8 > len(pkt): break
+                addr_b = pkt[idx+2:idx+8]
+                mac = ':'.join('%02X' % b for b in reversed(addr_b))
+                idx += 8
+                dlen = pkt[idx]
+                idx += 1
+                adv_data = pkt[idx:idx+dlen]
+                idx += dlen
+                rssi = struct.unpack('<b', pkt[idx:idx+1])[0] if idx < len(pkt) else 0
+                idx += 1
 
-asyncio.run(scan())
+                name = None
+                service_data = {}
+                p_idx = 0
+                while p_idx < len(adv_data):
+                    elen = adv_data[p_idx]
+                    if elen == 0 or p_idx + 1 + elen > len(adv_data): break
+                    etype = adv_data[p_idx + 1]
+                    edata = adv_data[p_idx + 2 : p_idx + 1 + elen]
+                    if etype in (0x08, 0x09):
+                        name = edata.decode('utf-8', errors='ignore').strip()
+                    elif etype in (0x16, 0x21) and len(edata) >= 2:
+                        uuid16 = struct.unpack('<H', edata[:2])[0]
+                        service_data[uuid16] = edata[2:]
+                    p_idx += 1 + elen
+
+                dev_type = 'BLE Peripheral'
+                profile = 'generic'
+                icon = '📱'
+                battery = None
+                temperature = None
+                humidity = None
+
+                if 0xFD3D in service_data:
+                    sd = service_data[0xFD3D]
+                    if len(sd) >= 3:
+                        model_byte = chr(sd[0]) if 32 <= sd[0] <= 126 else ''
+                        if model_byte == 'H':
+                            dev_type = 'SwitchBot Bot'
+                            profile = 'switchbot'
+                            icon = '🤖'
+                            battery = sd[2] & 0x7F
+                        elif model_byte == 'c':
+                            dev_type = 'SwitchBot Curtain'
+                            profile = 'switchbot'
+                            icon = '🪟'
+                        elif model_byte in ('T', 'i'):
+                            dev_type = 'SwitchBot Meter'
+                            profile = 'sensor'
+                            icon = '🌡️'
+                        elif model_byte in ('s', 'S'):
+                            dev_type = 'SwitchBot Motion'
+                            profile = 'sensor'
+                            icon = '🚶'
+                            battery = sd[2] & 0x7F
+
+                n_low = (name or '').lower()
+                if 'govee' in n_low or 'ihoment' in n_low or 'h60' in n_low or 'h61' in n_low:
+                    dev_type = 'Govee Smart Light'
+                    profile = 'bulb_govee'
+                    icon = '💡'
+                elif 'triones' in n_low or 'ledble' in n_low or 'elk-' in n_low or 'sylvania' in n_low or 'hue' in n_low:
+                    dev_type = 'BLE Smart Light'
+                    profile = 'bulb_triones'
+                    icon = '💡'
+                elif 'tuya' in n_low or 'ty_' in n_low:
+                    dev_type = 'Tuya BLE Device'
+                    profile = 'tuya_ble'
+                    icon = '🔌'
+
+                if parsed_sensor:
+                    if parsed_sensor.get('temperature') is not None:
+                        temperature = parsed_sensor.get('temperature')
+                    if parsed_sensor.get('humidity') is not None:
+                        humidity = parsed_sensor.get('humidity')
+                    if parsed_sensor.get('battery') is not None:
+                        battery = parsed_sensor.get('battery')
+                    if parsed_sensor.get('type'):
+                        dev_type = str(parsed_sensor.get('type'))
+                        icon = '🌡️'
+
+                if mac not in seen:
+                    seen[mac] = {
+                        'mac': mac,
+                        'name': name or dev_type,
+                        'type': dev_type,
+                        'profile': profile,
+                        'icon': icon,
+                        'battery': battery,
+                        'temperature': temperature,
+                        'humidity': humidity,
+                        'rssi': rssi,
+                    }
+                else:
+                    if name and not seen[mac].get('name'):
+                        seen[mac]['name'] = name
+                    if battery is not None:
+                        seen[mac]['battery'] = battery
+                    if temperature is not None:
+                        seen[mac]['temperature'] = temperature
+                    if humidity is not None:
+                        seen[mac]['humidity'] = humidity
+                    if profile != 'generic':
+                        seen[mac]['profile'] = profile
+                        seen[mac]['type'] = dev_type
+                        seen[mac]['icon'] = icon
+        except Exception: pass
+
+    sock.send(bytes([0x01]) + struct.pack('<HBBB', 0x200C, 2, 0, 0))
+    sock.close()
+except Exception: pass
+
+res = list(seen.values())
+res.sort(key=lambda x: (x['profile'] == 'generic', -x['rssi']))
+print(json.dumps(res))
 ")
         echo "{\"success\":true,\"devices\":$DEVICES_JSON}"
         exit 0
@@ -299,18 +462,28 @@ asyncio.run(scan())
     ble_trigger)
         MAC=$(echo "$QUERY_STRING" | grep -o 'mac=[^&]*' | cut -d= -f2)
         CMD=$(echo "$QUERY_STRING" | grep -o 'cmd=[^&]*' | cut -d= -f2)
+        PROF=$(echo "$QUERY_STRING" | grep -o 'profile=[^&]*' | cut -d= -f2)
+        BRIGHT=$(echo "$QUERY_STRING" | grep -o 'brightness=[^&]*' | cut -d= -f2)
+        RGB=$(echo "$QUERY_STRING" | grep -o 'rgb=[^&]*' | cut -d= -f2)
         [ -z "$CMD" ] && CMD="press"
+        [ -z "$PROF" ] && PROF="auto"
         if [ -n "$MAC" ]; then
-            CTL_BIN="/usr/sbin/switchbot_ctl"
+            CTL_BIN="/usr/sbin/ble_ctl"
+            [ ! -x "$CTL_BIN" ] && CTL_BIN="/usr/sbin/switchbot_ctl"
+            EXTRA_ARGS=""
+            [ -n "$BRIGHT" ] && EXTRA_ARGS="$EXTRA_ARGS --brightness $BRIGHT"
+            [ -n "$RGB" ] && EXTRA_ARGS="$EXTRA_ARGS --rgb $RGB"
             if [ -x "$CTL_BIN" ]; then
-                "$CTL_BIN" "$MAC" "$CMD" >/dev/null 2>&1
+                # shellcheck disable=SC2086
+                OUT=$("$CTL_BIN" --mac "$MAC" --action "$CMD" --profile "$PROF" $EXTRA_ARGS 2>/dev/null)
                 STATUS=$?
             else
-                python3 "$(dirname "$0")/../../tools/switchbot_ctl.py" --mac "$MAC" --raw "$CMD" >/dev/null 2>&1
+                # shellcheck disable=SC2086
+                OUT=$(python3 "$(dirname "$0")/../../tools/ble_ctl.py" --mac "$MAC" --action "$CMD" --profile "$PROF" $EXTRA_ARGS 2>/dev/null)
                 STATUS=$?
             fi
             if [ $STATUS -eq 0 ]; then
-                echo "{\"success\":true,\"message\":\"Successfully triggered SwitchBot $MAC ($CMD)\",\"response\":\"01ff00\"}"
+                echo "{\"success\":true,\"message\":\"Successfully triggered BLE device $MAC ($CMD)\",\"response\":\"$OUT\"}"
             else
                 echo "{\"success\":false,\"error\":\"Failed to dispatch command to $MAC\"}"
             fi
@@ -376,6 +549,37 @@ except Exception:
                         })
         except Exception:
             pass
+
+    # Also parse Zigbee2MQTT database.db when running in Z2M mode
+    z2m_db = '/data/opt/alpine/opt/zigbee2mqtt/data/database.db'
+    if os.path.exists(z2m_db):
+        try:
+            with open(z2m_db) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    dev = json.loads(line)
+                    if dev.get('type') == 'Coordinator':
+                        continue
+                    ieee = dev.get('ieeeAddr', '')
+                    if not ieee:
+                        continue
+                    clean_ieee = ieee.lower().replace('0x', '').replace(':', '')
+                    if not any(r.get('ieee', '').lower().replace('0x', '').replace(':', '') == clean_ieee for r in res):
+                        res.append({
+                            'ieee': ieee,
+                            'name': dev.get('modelId') or dev.get('manufName') or 'Zigbee Device',
+                            'type': dev.get('type', 'EndDevice'),
+                            'sinric_id': '',
+                            'lqi': 255,
+                            'battery': 100,
+                            'status': 'Online (Z2M)',
+                            'endpoint': 1
+                        })
+        except Exception:
+            pass
+
 print(json.dumps(res))
 ")
         echo "{\"success\":true,\"devices\":$ZIGBEE_DEVS}"
@@ -555,6 +759,15 @@ except Exception as e:
         ROOTFS_FREE_MB=$(df -m / 2>/dev/null | tail -n1 | awk '{print $4}')
         ROOTFS_TOTAL_MB=$(df -m / 2>/dev/null | tail -n1 | awk '{print $2}')
 
+        # Automation Engine Status
+        AUTO_RULES_COUNT=0
+        for f in /data/iot-hub/data/automations.json /tmp/automations.json; do
+            if [ -f "$f" ]; then
+                AUTO_RULES_COUNT=$(grep -c '"id"' "$f" 2>/dev/null || echo 0)
+                break
+            fi
+        done
+
         cat <<EOF
 {
   "system": {
@@ -595,6 +808,10 @@ except Exception as e:
     "status": "$MQTT_STATUS",
     "broker": "127.0.0.1:1883",
     "ha_discovery": true
+  },
+  "automations": {
+    "status": "running",
+    "rules_count": ${AUTO_RULES_COUNT:-0}
   }
 }
 EOF

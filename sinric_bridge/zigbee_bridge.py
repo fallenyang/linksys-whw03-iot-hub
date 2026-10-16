@@ -178,13 +178,19 @@ class ZigbeeBridge:
     """
 
     def __init__(
-        self, devices, send_sinric_event, port="socket://127.0.0.1:8888", channel=15
+        self,
+        devices,
+        send_sinric_event,
+        port="socket://127.0.0.1:8888",
+        channel=15,
+        loop=None,
     ):
         self.port = port
         self.channel = channel
         self.send_sinric_event = send_sinric_event
         self.running = True
         self.ezsp = None
+        self.loop = loop
 
         # Zigbee devices declared in config (protocol == "zigbee").
         self.zigbee_devices = [d for d in devices if d.get("protocol") == "zigbee"]
@@ -259,6 +265,19 @@ class ZigbeeBridge:
                 log.info("[Zigbee] pairing mode closed: permitJoining(0)")
             except _EZSP_EXCEPTIONS as e:
                 log.warning(f"[Zigbee] close_permit_join failed: {e}")
+
+    def permit_join(self, duration_s=180):
+        """Thread-safe / synchronous entry to open/close permit join window."""
+        dur = int(duration_s)
+        coro = self.open_permit_join(dur) if dur > 0 else self.close_permit_join()
+        try:
+            loop = asyncio.get_running_loop()
+            return asyncio.create_task(coro)
+        except RuntimeError:
+            loop = self.loop
+            if loop and loop.is_running():
+                return asyncio.run_coroutine_threadsafe(coro, loop)
+            return None
 
     # -- EZSP lifecycle -----------------------------------------------------
 

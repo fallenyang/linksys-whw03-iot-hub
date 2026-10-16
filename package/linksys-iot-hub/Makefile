@@ -12,7 +12,7 @@ define Package/linksys-iot-hub
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=Linksys Velop WHW03 IoT Hub (Zigbee EZSP v8 & SwitchBot BLE)
-  DEPENDS:=+kmod-spi-dev +kmod-bluetooth +kmod-hci-uart +bluez-daemon +uhttpd +python3 +python3-pip +python3-websockets +python3-asyncio +python3-sqlite3 +python3-openssl
+  DEPENDS:=+kmod-spi-dev +kmod-bluetooth +kmod-hci-uart +bluez-daemon +uhttpd +python3 +python3-pip +python3-websockets +python3-asyncio +python3-sqlite3 +python3-openssl +e2fsprogs +mosquitto-nossl +mosquitto-client-nossl
   URL:=https://github.com/fallenyang/linksys-whw03-iot-hub
 endef
 
@@ -43,7 +43,8 @@ define Package/linksys-iot-hub/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/ezsp_spi_bridge $(1)/usr/sbin/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/em3581_btl_tool $(1)/usr/sbin/
 	$(INSTALL_BIN) ../../tools/hub_ctl $(1)/usr/sbin/
-	$(INSTALL_BIN) ../../tools/switchbot_ctl.py $(1)/usr/sbin/switchbot_ctl
+	$(INSTALL_BIN) ../../tools/ble_ctl.py $(1)/usr/sbin/ble_ctl
+	ln -sf ble_ctl $(1)/usr/sbin/switchbot_ctl
 	$(INSTALL_BIN) ../../tools/ezsp-spi-flash $(1)/usr/sbin/
 	$(INSTALL_BIN) ../../init.d/ezsp-bridge $(1)/etc/init.d/
 	$(INSTALL_BIN) ../../init.d/sinric-bridge $(1)/etc/init.d/

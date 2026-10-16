@@ -14,8 +14,14 @@ start_service() {
 
     mkdir -p /data
     if ! grep -q " /data " /proc/mounts; then
-        mount -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null || \
-        mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null
+        if ! mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null; then
+            # If not yet formatted as ext4, initialize it automatically with mkfs.ext4
+            if command -v mkfs.ext4 >/dev/null 2>&1; then
+                logger -t iot-storage "Initializing fresh eMMC partition /dev/mmcblk0p19 with ext4..."
+                mkfs.ext4 -F -L iot_data /dev/mmcblk0p19 >/dev/null 2>&1
+                mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null
+            fi
+        fi
     fi
 
     if grep -q " /data " /proc/mounts; then

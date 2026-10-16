@@ -70,10 +70,12 @@ mkdir -p /usr/sbin /etc/init.d /root/ncp-fw /www/cgi-bin /etc
 [ -f "$DIR/usr/sbin/ezsp_spi_bridge" ] && cp -f "$DIR/usr/sbin/ezsp_spi_bridge" /usr/sbin/
 [ -f "$DIR/usr/sbin/em3581_btl_tool" ] && cp -f "$DIR/usr/sbin/em3581_btl_tool" /usr/sbin/
 [ -f "$DIR/usr/sbin/hub_ctl" ] && cp -f "$DIR/usr/sbin/hub_ctl" /usr/sbin/
+[ -f "$DIR/usr/sbin/ble_ctl" ] && cp -f "$DIR/usr/sbin/ble_ctl" /usr/sbin/
 [ -f "$DIR/usr/sbin/switchbot_ctl" ] && cp -f "$DIR/usr/sbin/switchbot_ctl" /usr/sbin/
+ln -sf /usr/sbin/ble_ctl /usr/sbin/switchbot_ctl 2>/dev/null || true
 [ -f "$DIR/usr/sbin/ezsp-spi-flash" ] && cp -f "$DIR/usr/sbin/ezsp-spi-flash" /usr/sbin/
 chmod +x /usr/sbin/ezsp_spi_bridge /usr/sbin/em3581_btl_tool /usr/sbin/hub_ctl \
-         /usr/sbin/switchbot_ctl /usr/sbin/ezsp-spi-flash 2>/dev/null || true
+         /usr/sbin/ble_ctl /usr/sbin/switchbot_ctl /usr/sbin/ezsp-spi-flash 2>/dev/null || true
 
 # 5. Copy Init Scripts
 [ -f "$DIR/etc/init.d/csr8811" ] && cp -f "$DIR/etc/init.d/csr8811" /etc/init.d/

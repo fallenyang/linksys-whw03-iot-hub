@@ -23,18 +23,26 @@ import threading
 import time
 
 try:
-    if os.path.exists("/data/iot-hub/site-packages") and "/data/iot-hub/site-packages" not in sys.path:
+    if (
+        os.path.exists("/data/iot-hub/site-packages")
+        and "/data/iot-hub/site-packages" not in sys.path
+    ):
         sys.path.insert(0, "/data/iot-hub/site-packages")
     import paho.mqtt.client as mqtt
+
     MQTT_AVAILABLE = True
 except ImportError:
     MQTT_AVAILABLE = False
 
 try:
-    from zigbee_bridge import ZigbeeBridge
-except ImportError:  # running from the repo tree rather than /root
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
-    from zigbee_bridge import ZigbeeBridge
+    from bleparser import BleParser
+
+    BLEPARSER_AVAILABLE = True
+except ImportError:
+    BleParser = None
+    BLEPARSER_AVAILABLE = False
+
+ZigbeeBridge = None
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
@@ -94,23 +102,25 @@ def hci_index():
 
 
 def load_config():
-    if not os.path.exists(CONFIG_PATH):
-        logger.error(f"Config file not found at {CONFIG_PATH}")
+    config_path = os.environ.get("SINRIC_CONFIG", CONFIG_PATH)
+    devices_path = os.environ.get("SINRIC_DEVICES", DEVICES_PATH)
+    if not os.path.exists(config_path):
+        logger.error(f"Config file not found at {config_path}")
         return None
-    with open(CONFIG_PATH, "r") as f:
+    with open(config_path, "r") as f:
         cfg = json.load(f)
 
     # Prefer dedicated /etc/sinric_devices.json if present
-    if os.path.exists(DEVICES_PATH):
+    if os.path.exists(devices_path):
         try:
-            with open(DEVICES_PATH, "r") as f:
+            with open(devices_path, "r") as f:
                 devs = json.load(f)
                 if isinstance(devs, list):
                     cfg["devices"] = devs
                 elif isinstance(devs, dict) and "devices" in devs:
                     cfg["devices"] = devs["devices"]
         except (OSError, ValueError, json.JSONDecodeError) as e:
-            logger.warning(f"Failed to load {DEVICES_PATH}: {e}")
+            logger.warning(f"Failed to load {devices_path}: {e}")
 
     return cfg
 
@@ -174,11 +184,19 @@ class DeviceEventLogger:
                     )
                     """
                 )
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_epoch ON events(time_epoch)")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_proto ON events(protocol)")
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_events_dev ON events(device_id)")
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_events_epoch ON events(time_epoch)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_events_proto ON events(protocol)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_events_dev ON events(device_id)"
+                )
         except Exception as e:
-            logger.warning(f"Failed to initialize SQLite events table at {self.db_path}: {e}")
+            logger.warning(
+                f"Failed to initialize SQLite events table at {self.db_path}: {e}"
+            )
 
     def _load_events(self):
         loaded = False
@@ -186,7 +204,7 @@ class DeviceEventLogger:
             with self._get_connection() as conn:
                 cur = conn.execute(
                     "SELECT * FROM events ORDER BY rowid DESC LIMIT ?",
-                    (self.MAX_EVENTS,)
+                    (self.MAX_EVENTS,),
                 )
                 rows = cur.fetchall()
                 if rows:
@@ -223,7 +241,7 @@ class DeviceEventLogger:
                                         evt.get("detail", ""),
                                         evt.get("status", "info"),
                                         json.dumps(evt.get("metadata", {})),
-                                    )
+                                    ),
                                 )
             except (OSError, ValueError, json.JSONDecodeError):
                 self.events = []
@@ -315,7 +333,7 @@ class DeviceEventLogger:
                             evt["detail"],
                             evt["status"],
                             json.dumps(evt["metadata"]),
-                        )
+                        ),
                     )
                     cur = conn.execute("SELECT COUNT(*) FROM events")
                     cnt = cur.fetchone()[0]
@@ -323,7 +341,7 @@ class DeviceEventLogger:
                         excess = cnt - self.MAX_SQLITE_EVENTS
                         conn.execute(
                             "DELETE FROM events WHERE rowid IN (SELECT rowid FROM events ORDER BY rowid ASC LIMIT ?)",
-                            (excess,)
+                            (excess,),
                         )
             except Exception as e:
                 logger.warning(f"SQLite log persist failed: {e}")
@@ -342,7 +360,12 @@ class DeviceEventLogger:
         logger.info(f"[{protocol.upper()}] {title} ({device_name}): {detail}")
         return evt
 
-    def get_events(self, limit: int = 200, protocol: str | None = None, device_id: str | None = None):
+    def get_events(
+        self,
+        limit: int = 200,
+        protocol: str | None = None,
+        device_id: str | None = None,
+    ):
         try:
             with self._get_connection() as conn:
                 query = "SELECT * FROM events WHERE 1=1"
@@ -376,9 +399,13 @@ class DeviceEventLogger:
             with self._get_connection() as conn:
                 cur = conn.execute("SELECT COUNT(*) FROM events")
                 total = cur.fetchone()[0]
-                cur = conn.execute("SELECT protocol, COUNT(*) FROM events GROUP BY protocol")
+                cur = conn.execute(
+                    "SELECT protocol, COUNT(*) FROM events GROUP BY protocol"
+                )
                 proto_counts = dict(cur.fetchall())
-                cur = conn.execute("SELECT status, COUNT(*) FROM events GROUP BY status")
+                cur = conn.execute(
+                    "SELECT status, COUNT(*) FROM events GROUP BY status"
+                )
                 status_counts = dict(cur.fetchall())
                 return {
                     "total_events": total,
@@ -398,6 +425,345 @@ class DeviceEventLogger:
                 logger.warning(f"SQLite clear failed: {e}")
             self.events = []
             self._save_events()
+
+
+AUTOMATIONS_FILE = os.environ.get(
+    "AUTOMATIONS_FILE",
+    "/data/iot-hub/data/automations.json"
+    if os.path.exists("/data")
+    else "/tmp/automations.json",
+)
+
+
+class LocalAutomationEngine:
+    """Lightweight, offline event-driven automation engine for Linksys IoT Hub.
+
+    Evaluates rules against incoming MQTT/BLE/Zigbee events and triggers
+    cross-protocol actions (e.g. Zigbee button click -> BLE SwitchBot press).
+    Stores rules in automations.json with atomic writes.
+    """
+
+    def __init__(self, hub=None, storage_path=None):
+        self.hub = hub
+        self._lock = threading.Lock()
+        if storage_path:
+            self.storage_path = storage_path
+        elif os.path.exists("/data"):
+            os.makedirs("/data/iot-hub/data", exist_ok=True)
+            self.storage_path = "/data/iot-hub/data/automations.json"
+        else:
+            self.storage_path = os.environ.get(
+                "AUTOMATIONS_FILE", "/tmp/automations.json"
+            )
+
+        self.rules = []
+        self._load_rules()
+
+    def _load_rules(self):
+        with self._lock:
+            if not os.path.exists(self.storage_path):
+                self.rules = []
+                return
+            try:
+                with open(self.storage_path, "r") as f:
+                    data = json.load(f)
+                    self.rules = data if isinstance(data, list) else []
+            except (OSError, ValueError, json.JSONDecodeError) as e:
+                logger.warning(
+                    f"Failed to load automations from {self.storage_path}: {e}"
+                )
+                self.rules = []
+
+    def _save_rules(self):
+        tmp = self.storage_path + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump(self.rules, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.storage_path)
+        except OSError as e:
+            logger.warning(f"Failed to save automations: {e}")
+            if os.path.exists(tmp):
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+
+    def get_rules(self) -> list[dict]:
+        with self._lock:
+            return list(self.rules)
+
+    def get_rule(self, rule_id: str) -> dict | None:
+        with self._lock:
+            for r in self.rules:
+                if str(r.get("id")) == str(rule_id):
+                    return dict(r)
+        return None
+
+    def save_rule(self, rule: dict) -> dict:
+        with self._lock:
+            rule_id = str(
+                rule.get("id") or f"auto_{int(time.time())}_{len(self.rules) + 1}"
+            )
+            rule["id"] = rule_id
+            if "enabled" not in rule:
+                rule["enabled"] = True
+
+            idx = None
+            for i, r in enumerate(self.rules):
+                if str(r.get("id")) == rule_id:
+                    idx = i
+                    break
+            if idx is not None:
+                self.rules[idx] = rule
+            else:
+                self.rules.append(rule)
+            self._save_rules()
+            logger.info(
+                f"[Automation] Saved rule '{rule.get('name', rule_id)}' ({rule_id})"
+            )
+            return rule
+
+    def delete_rule(self, rule_id: str) -> bool:
+        with self._lock:
+            before_len = len(self.rules)
+            self.rules = [r for r in self.rules if str(r.get("id")) != str(rule_id)]
+            if len(self.rules) < before_len:
+                self._save_rules()
+                logger.info(f"[Automation] Deleted rule {rule_id}")
+                return True
+            return False
+
+    def toggle_rule(self, rule_id: str, enabled: bool) -> bool:
+        with self._lock:
+            for r in self.rules:
+                if str(r.get("id")) == str(rule_id):
+                    r["enabled"] = bool(enabled)
+                    self._save_rules()
+                    logger.info(
+                        f"[Automation] Rule '{r.get('name')}' toggled to {'enabled' if enabled else 'disabled'}"
+                    )
+                    return True
+            return False
+
+    def evaluate_and_execute(self, event: dict) -> list[dict]:
+        """Evaluate event context against all enabled rules and execute matching actions."""
+        matching_rules = []
+        with self._lock:
+            for rule in self.rules:
+                if not rule.get("enabled", True):
+                    continue
+                if self._matches(rule, event):
+                    matching_rules.append(dict(rule))
+
+        executed = []
+        for rule in matching_rules:
+            actions = rule.get("actions", [])
+            self.execute_actions(actions, rule=rule, trigger_event=event)
+            executed.append(rule)
+        return executed
+
+    def _matches(self, rule: dict, event: dict) -> bool:
+        trigger = rule.get("trigger", {})
+        if not trigger:
+            return False
+
+        # Protocol check ('any', 'zigbee', 'ble')
+        t_proto = str(trigger.get("protocol", "any")).lower()
+        e_proto = str(event.get("protocol", "")).lower()
+        if t_proto != "any" and t_proto != e_proto:
+            return False
+
+        # Device ID or Device Name check
+        t_dev = str(trigger.get("device_id") or trigger.get("target") or "").lower()
+        e_dev_id = str(event.get("device_id") or "").lower()
+        e_dev_name = str(event.get("device_name") or "").lower()
+        if t_dev and t_dev != "any":
+            clean_t = t_dev.replace(":", "").replace("-", "")
+            clean_eid = e_dev_id.replace(":", "").replace("-", "")
+            if clean_t != clean_eid and t_dev != e_dev_name and t_dev != e_dev_id:
+                return False
+
+        # Property / Action match
+        t_prop = trigger.get("property")
+        t_val = trigger.get("value")
+        if t_prop:
+            e_val = event.get(t_prop)
+            if e_val is None and t_prop == "action":
+                e_val = event.get("value")
+            if t_val is not None:
+                if str(e_val).lower() != str(t_val).lower():
+                    return False
+
+        # Additional conditions
+        conditions = rule.get("conditions", [])
+        for cond in conditions:
+            c_prop = cond.get("property")
+            c_op = cond.get("op", "==")
+            c_val = cond.get("value")
+            actual = event.get(c_prop)
+            if actual is None:
+                return False
+            if (
+                c_op == "=="
+                and str(actual).lower() != str(c_val).lower()
+                or c_op == "!="
+                and str(actual).lower() == str(c_val).lower()
+            ):
+                return False
+
+        return True
+
+    def execute_actions(
+        self,
+        actions: list[dict],
+        rule: dict | None = None,
+        trigger_event: dict | None = None,
+    ):
+        """Execute action list with safe error boundaries and logging."""
+        rule_name = (rule.get("name") if rule else "Manual Action") or "Unnamed Rule"
+        rule_id = (rule.get("id") if rule else "manual") or "manual"
+        t_name = (
+            trigger_event.get("device_name", "Device")
+            if trigger_event
+            else "Manual Trigger"
+        )
+
+        for act in actions:
+            act_type = str(act.get("type", "")).lower()
+            target = act.get("target", "")
+            val = act.get("value")
+            try:
+                if act_type in (
+                    "ble_bot",
+                    "switchbot_bot",
+                    "switch",
+                    "ble_bulb",
+                    "ble_plug",
+                    "ble_actuator",
+                ):
+                    prof = act.get("profile", "auto")
+                    if act_type == "ble_bulb":
+                        prof = act.get("profile", "bulb_triones")
+                    elif act_type == "ble_plug":
+                        prof = act.get("profile", "tuya_ble")
+                    elif act_type in ("ble_bot", "switchbot_bot"):
+                        prof = "switchbot"
+
+                    action = act.get("command") or act.get("action")
+                    if not action:
+                        if val in (True, "on", "true", 1):
+                            action = "on"
+                        elif val in (False, "off", "false", 0):
+                            action = "off"
+                        else:
+                            action = "press"
+
+                    kwargs = {}
+                    if "brightness" in act:
+                        kwargs["brightness"] = act["brightness"]
+                    if "rgb" in act:
+                        kwargs["rgb"] = act["rgb"]
+
+                    if self.hub:
+                        loop = getattr(self.hub, "loop", None)
+                        if hasattr(self.hub, "trigger_ble_device"):
+                            coro = self.hub.trigger_ble_device(
+                                target, action=action, profile=prof, **kwargs
+                            )
+                        else:
+                            st = action in ("on", "press")
+                            coro = self.hub.trigger_ble_bot(target, st)
+
+                        if loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(coro, loop)
+                        else:
+                            asyncio.create_task(coro)
+                    logger.info(
+                        f"[Automation] Executed BLE actuator {target} -> action={action}, profile={prof}"
+                    )
+
+                elif act_type in ("zigbee_set", "zigbee_switch", "light"):
+                    st = val in (True, "on", "true", 1)
+                    # 1. Try local zigbee coordinator if available
+                    if self.hub and getattr(self.hub, "zigbee", None):
+                        loop = getattr(self.hub, "loop", None)
+                        if loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(
+                                self.hub.zigbee.send_command(
+                                    target,
+                                    "setPowerState",
+                                    {"state": "On" if st else "Off"},
+                                ),
+                                loop,
+                            )
+                    # 2. Also publish to Zigbee2MQTT topic for seamless Z2M control
+                    if (
+                        self.hub
+                        and getattr(self.hub, "mqtt_client", None)
+                        and self.hub.mqtt_client.client
+                    ):
+                        topic = f"zigbee2mqtt/{target}/set"
+                        payload = json.dumps({"state": "ON" if st else "OFF"})
+                        self.hub.mqtt_client.client.publish(topic, payload)
+                    logger.info(
+                        f"[Automation] Executed Zigbee set {target} -> state={st}"
+                    )
+
+                elif act_type in ("doorbell_chime", "doorbell", "chime"):
+                    if self.hub:
+                        loop = getattr(self.hub, "loop", None)
+                        if loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(
+                                self.hub.send_sensor_event(
+                                    target, "DoorbellPress", {"state": "pressed"}
+                                ),
+                                loop,
+                            )
+                    logger.info(
+                        f"[Automation] Dispatched Alexa Doorbell chime for {target}"
+                    )
+
+                elif act_type == "mqtt_publish":
+                    topic = act.get("topic", "iot-hub/custom")
+                    payload = (
+                        json.dumps(val)
+                        if isinstance(val, (dict, list))
+                        else str(val or "")
+                    )
+                    if (
+                        self.hub
+                        and getattr(self.hub, "mqtt_client", None)
+                        and self.hub.mqtt_client.client
+                    ):
+                        self.hub.mqtt_client.client.publish(topic, payload)
+                    logger.info(f"[Automation] Published MQTT {topic} -> {payload}")
+
+                elif act_type == "led_flash":
+                    if self.hub and hasattr(self.hub, "flash_led_success"):
+                        loop = getattr(self.hub, "loop", None)
+                        if loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(
+                                self.hub.flash_led_success(), loop
+                            )
+
+            except Exception as e:
+                logger.warning(f"[Automation] Action {act_type} failed: {e}")
+
+        # Audit log to SQLite on eMMC & broadcast to MQTT
+        if self.hub and hasattr(self.hub, "event_logger") and self.hub.event_logger:
+            self.hub.event_logger.log(
+                device_name=rule_name,
+                device_id=rule_id,
+                protocol="automation",
+                event_type="rule_executed",
+                title=f"⚡ Automation ({rule_name})",
+                detail=f"Rule triggered by {t_name}. Executed {len(actions)} action(s).",
+                icon="⚡",
+                status="success",
+                metadata={"actions": actions, "trigger": trigger_event},
+            )
 
 
 class LocalMQTTClient:
@@ -433,7 +799,9 @@ class LocalMQTTClient:
             )
             self.client.connect_async(self.broker_host, self.broker_port, keepalive=60)
             self.client.loop_start()
-            logger.info(f"Local MQTT client connecting to {self.broker_host}:{self.broker_port}...")
+            logger.info(
+                f"Local MQTT client connecting to {self.broker_host}:{self.broker_port}..."
+            )
         except Exception as e:
             logger.warning(f"Failed to start local MQTT client: {e}")
             self.client = None
@@ -444,18 +812,29 @@ class LocalMQTTClient:
             self.connected = True
             logger.info("Connected to local Mosquitto MQTT broker (127.0.0.1:1883)")
             try:
-                client.subscribe([
-                    ("iot-hub/+/+/set", 0),
-                    ("iot-hub/permit_join", 0),
-                    ("iot-hub/restart", 0),
-                ])
+                client.subscribe(
+                    [
+                        ("iot-hub/+/+/set", 0),
+                        ("iot-hub/permit_join", 0),
+                        ("iot-hub/restart", 0),
+                        ("zigbee2mqtt/#", 0),
+                        ("iot/ble/#", 0),
+                        ("iot/automation/#", 0),
+                    ]
+                )
                 self.client.publish(
                     "iot-hub/status",
-                    json.dumps({
-                        "state": "online",
-                        "model": "Linksys WHW03",
-                        "services": ["ezsp_zigbee", "switchbot_ble", "sinric_cloud"],
-                    }),
+                    json.dumps(
+                        {
+                            "state": "online",
+                            "model": "Linksys WHW03",
+                            "services": [
+                                "ezsp_zigbee",
+                                "switchbot_ble",
+                                "sinric_cloud",
+                            ],
+                        }
+                    ),
                     retain=True,
                 )
                 self.publish_all_discovery()
@@ -502,33 +881,255 @@ class LocalMQTTClient:
                     act = str(data.get("action", data.get("raw", ""))).lower()
                     state = act in ("on", "true", "1", "press")
                 if proto == "ble":
-                    if loop and loop.is_running():
-                        asyncio.run_coroutine_threadsafe(
-                            self.hub.trigger_ble_bot(dev_id, bool(state)), loop
+                    action_cmd = data.get("action")
+                    if not action_cmd:
+                        action_cmd = "on" if state else "off"
+                    prof = data.get("profile", "auto")
+                    kw = {}
+                    if "brightness" in data:
+                        kw["brightness"] = data["brightness"]
+                    if "rgb" in data:
+                        kw["rgb"] = data["rgb"]
+                    if "raw" in data:
+                        kw["raw"] = data["raw"]
+                    if "handle" in data:
+                        kw["handle"] = data["handle"]
+
+                    if hasattr(self.hub, "trigger_ble_device"):
+                        coro = self.hub.trigger_ble_device(
+                            dev_id, action=action_cmd, profile=prof, **kw
                         )
                     else:
-                        asyncio.create_task(self.hub.trigger_ble_bot(dev_id, bool(state)))
+                        coro = self.hub.trigger_ble_bot(dev_id, bool(state))
+
+                    if loop and loop.is_running():
+                        asyncio.run_coroutine_threadsafe(coro, loop)
+                    else:
+                        asyncio.create_task(coro)
                 elif proto == "zigbee":
                     logger.info(f"MQTT Zigbee command for {dev_id}: {data}")
+                    hub = self.hub
+                    zigbee = hub.zigbee if hub else None
+                    if zigbee:
+                        action = data.get("action", "setPowerState")
+                        val = data.get("value", {"state": "On" if state else "Off"})
+                        if loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(
+                                zigbee.send_command(dev_id, action, val), loop
+                            )
+                        else:
+                            asyncio.create_task(
+                                zigbee.send_command(dev_id, action, val)
+                            )
 
             elif topic == "iot-hub/permit_join":
                 dur = int(data.get("duration", 180))
-                if self.hub.zigbee:
-                    self.hub.zigbee.permit_join(dur)
-                    self.hub.event_logger.log(
-                        device_name="Zigbee Coordinator",
-                        device_id="coordinator",
-                        protocol="zigbee",
-                        event_type="pairing_mode",
-                        title=f"Zigbee Pairing Mode ({dur}s)",
-                        detail=f"Pairing window opened via MQTT command for {dur} seconds.",
-                        icon="📡",
-                        status="info",
-                    )
+                hub = self.hub
+                zigbee = hub.zigbee if hub else None
+                if hub and zigbee:
+                    if dur > 0:
+                        if loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(
+                                zigbee.open_permit_join(dur), loop
+                            )
+                        else:
+                            zigbee.permit_join(dur)
+                        hub.set_led_pairing()
+                        hub.event_logger.log(
+                            device_name="Zigbee Coordinator",
+                            device_id="coordinator",
+                            protocol="zigbee",
+                            event_type="pairing_mode",
+                            title=f"Zigbee Pairing Mode ({dur}s)",
+                            detail=f"Pairing window opened via MQTT command for {dur} seconds.",
+                            icon="📡",
+                            status="info",
+                        )
+                    else:
+                        if loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(
+                                zigbee.close_permit_join(), loop
+                            )
+                        else:
+                            zigbee.permit_join(0)
+                        hub.set_led_normal()
+                        hub.event_logger.log(
+                            device_name="Zigbee Coordinator",
+                            device_id="coordinator",
+                            protocol="zigbee",
+                            event_type="pairing_closed",
+                            title="Zigbee Pairing Closed",
+                            detail="Pairing mode closed via MQTT command.",
+                            icon="🔒",
+                            status="info",
+                        )
+
+            # Evaluate local automations on any inbound MQTT message
+            hub = self.hub
+            if hub and getattr(hub, "automation_engine", None):
+                parts = topic.split("/")
+                # Handle zigbee2mqtt topics: zigbee2mqtt/<device_name>
+                if (
+                    parts[0] == "zigbee2mqtt"
+                    and len(parts) >= 2
+                    and parts[1] != "bridge"
+                    and not topic.endswith("/set")
+                ):
+                    dev_name = parts[1]
+                    clean_id = dev_name.lower().replace("0x", "").replace(":", "")
+
+                    # 1. Forward telemetry / clicks to matching Sinric Pro virtual devices
+                    for dev in self.hub.devices or []:
+                        dev_n = str(dev.get("name", "")).lower()
+                        dev_ieee = (
+                            str(dev.get("ieee", dev.get("mac", "")))
+                            .lower()
+                            .replace(":", "")
+                            .replace("0x", "")
+                        )
+                        if (
+                            dev_name.lower() in (dev_n, dev_ieee)
+                            or clean_id == dev_ieee
+                        ):
+                            sinric_id = dev.get("sinric_id")
+                            if not sinric_id:
+                                continue
+
+                            # Handle button action
+                            if "action" in data:
+                                act = str(data["action"]).lower()
+                                click_map = {
+                                    "single": "singlePress",
+                                    "1": "singlePress",
+                                    "double": "doublePress",
+                                    "2": "doublePress",
+                                    "hold": "longPress",
+                                    "release": "longPress",
+                                    "3": "longPress",
+                                }
+                                click_val = click_map.get(act, "singlePress")
+                                if loop and loop.is_running():
+                                    asyncio.run_coroutine_threadsafe(
+                                        self.hub.send_sensor_event(
+                                            sinric_id,
+                                            "setSmartButtonState",
+                                            {"state": click_val},
+                                            device_name=dev.get("name", dev_name),
+                                            protocol="zigbee",
+                                        ),
+                                        loop,
+                                    )
+
+                            # Handle motion / occupancy
+                            if "occupancy" in data:
+                                occ = bool(data["occupancy"])
+                                if loop and loop.is_running():
+                                    asyncio.run_coroutine_threadsafe(
+                                        self.hub.send_sensor_event(
+                                            sinric_id,
+                                            "setMotionState",
+                                            {"state": "motion" if occ else "clear"},
+                                            device_name=dev.get("name", dev_name),
+                                            protocol="zigbee",
+                                        ),
+                                        loop,
+                                    )
+
+                            # Handle contact sensor
+                            if "contact" in data:
+                                closed = bool(data["contact"])
+                                if loop and loop.is_running():
+                                    asyncio.run_coroutine_threadsafe(
+                                        self.hub.send_sensor_event(
+                                            sinric_id,
+                                            "setContactState",
+                                            {"state": "closed" if closed else "open"},
+                                            device_name=dev.get("name", dev_name),
+                                            protocol="zigbee",
+                                        ),
+                                        loop,
+                                    )
+
+                            # Handle power state report
+                            if "state" in data and "action" not in data:
+                                st = str(data["state"]).upper() == "ON"
+                                if loop and loop.is_running():
+                                    asyncio.run_coroutine_threadsafe(
+                                        self.hub.send_sensor_event(
+                                            sinric_id,
+                                            "setPowerState",
+                                            {"state": "On" if st else "Off"},
+                                            device_name=dev.get("name", dev_name),
+                                            protocol="zigbee",
+                                        ),
+                                        loop,
+                                    )
+
+                    # 2. Evaluate local automations
+                    evt_ctx = {
+                        "protocol": "zigbee",
+                        "device_id": dev_name,
+                        "device_name": dev_name,
+                        "event_type": "zigbee2mqtt",
+                        "property": "action" if "action" in data else "state",
+                        "value": data.get("action", data.get("state")),
+                        "action": data.get("action"),
+                        "state": data.get("state"),
+                        "raw_data": data,
+                    }
+                    hub.automation_engine.evaluate_and_execute(evt_ctx)
+                elif (
+                    parts[0] == "zigbee2mqtt"
+                    and len(parts) >= 2
+                    and parts[1] == "bridge"
+                ):
+                    if topic == "zigbee2mqtt/bridge/response/permit_join":
+                        val = data.get("data", {}).get("value")
+                        if val is True:
+                            hub.z2m_permit_active = True
+                            raw_t = data.get("data", {}).get("time", 180)
+                            try:
+                                t_val = max(1, int(raw_t))
+                            except (ValueError, TypeError):
+                                t_val = 180
+                            hub.z2m_permit_until = time.monotonic() + t_val
+                            try:
+                                hub.set_led_pairing()
+                            except Exception as led_err:
+                                logger.debug(f"LED pairing call error: {led_err}")
+                        elif val is False:
+                            hub.z2m_permit_active = False
+                            hub.z2m_permit_until = 0.0
+                            try:
+                                hub.set_led_normal()
+                            except Exception as led_err:
+                                logger.debug(f"LED normal call error: {led_err}")
+                    elif topic == "zigbee2mqtt/bridge/event":
+                        evt_type = data.get("type")
+                        if evt_type == "device_joined":
+                            d_info = data.get("data", {})
+                            ieee = d_info.get("ieee_address", "")
+                            friendly = (
+                                d_info.get("friendly_name")
+                                or ieee
+                                or "Unknown Zigbee Device"
+                            )
+                            hub.event_logger.log(
+                                device_name=friendly,
+                                device_id=ieee or "unknown",
+                                protocol="zigbee",
+                                event_type="device_joined",
+                                title="Zigbee Device Joined",
+                                detail=f"New device joined mesh: {friendly} ({ieee})",
+                                icon="🎉",
+                                status="success",
+                            )
         except Exception as e:
             logger.warning(f"Error handling MQTT message on {msg.topic}: {e}")
 
-    def publish_state(self, protocol: str, device_id: str, state_dict: dict, retain: bool = True):
+    def publish_state(
+        self, protocol: str, device_id: str, state_dict: dict, retain: bool = True
+    ):
         if not self.client or not self.connected:
             return
         try:
@@ -597,7 +1198,9 @@ class LocalMQTTClient:
             self.client.publish(config_topic, json.dumps(payload), retain=True)
 
         elif "motion" in dev_type:
-            config_topic = f"homeassistant/binary_sensor/iot_hub/{clean_id}_motion/config"
+            config_topic = (
+                f"homeassistant/binary_sensor/iot_hub/{clean_id}_motion/config"
+            )
             payload = {
                 "name": f"{name} Motion",
                 "unique_id": f"linksys_iot_{clean_id}_motion",
@@ -636,7 +1239,15 @@ class SinricHubBridge:
         self.event_logger = DeviceEventLogger()
         self.mqtt_client = LocalMQTTClient(hub=self)
         self.event_logger.set_mqtt_client(self.mqtt_client)
+        self.automation_engine = LocalAutomationEngine(hub=self)
+        self.ble_parser = BleParser() if BLEPARSER_AVAILABLE else None
         self.loop = None
+        self.z2m_permit_active: bool = False
+        self.z2m_permit_until: float = 0.0
+        self.zigbee_mode: str = str(config.get("zigbee_mode", "z2m")).strip().lower()
+        if self.zigbee_mode not in ("z2m", "native"):
+            self.zigbee_mode = "z2m"
+        self.zigbee = None
 
     def find_device_name(self, device_id_or_addr):
         """Lookup friendly name and protocol from configured devices."""
@@ -650,58 +1261,117 @@ class SinricHubBridge:
                 return d.get("name", "Device"), d.get("protocol", "iot")
         return device_id_or_addr, "iot"
 
-    def save_sensor_state(self, mac, is_motion, battery, light):
+    def save_sensor_telemetry(self, mac, telemetry):
+        """Save telemetry dictionary (motion, battery, light, temperature, humidity, etc.) to file and MQTT."""
         try:
             cur = {}
             if os.path.exists(SENSOR_STATE_FILE):
                 try:
                     with open(SENSOR_STATE_FILE, "r") as f:
                         cur = json.load(f)
-                except Exception:
+                except (OSError, json.JSONDecodeError):
                     pass
-            cur[mac.upper()] = {
-                "motion": is_motion,
-                "battery": battery,
-                "light": light,
-                "timestamp": int(time.time()),
-                "time_str": time.strftime("%Y-%m-%d %H:%M:%S"),
-            }
+            mac_clean = mac.upper()
+            existing = cur.get(mac_clean, {})
+            merged = {**existing, **telemetry}
+            merged["timestamp"] = int(time.time())
+            merged["time_str"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            cur[mac_clean] = merged
             with open(SENSOR_STATE_FILE + ".tmp", "w") as f:
                 json.dump(cur, f)
             os.replace(SENSOR_STATE_FILE + ".tmp", SENSOR_STATE_FILE)
-        except Exception as e:
-            logger.warning(f"Failed to save sensor state: {e}")
+        except OSError as e:
+            logger.warning(f"Failed to save sensor telemetry: {e}")
 
         if getattr(self, "mqtt_client", None):
             self.mqtt_client.publish_state(
-                "ble",
-                mac.upper(),
-                {
-                    "motion": is_motion,
-                    "battery": battery,
-                    "light": light,
-                    "timestamp": int(time.time()),
-                },
+                "ble", mac.upper(), {**telemetry, "timestamp": int(time.time())}
             )
 
-    async def trigger_ble_bot(self, mac, state):
-        logger.info(f"[Bot] Executing BLE trigger for {mac} (State: {state})")
-        action = "on" if state else "off"
-        cmd = f"/usr/sbin/switchbot_ctl {mac} {action}"
-        proc = await asyncio.create_subprocess_shell(cmd)
-        await proc.communicate()
+        if getattr(self, "automation_engine", None):
+            dev_name, _ = self.find_device_name(mac)
+            self.automation_engine.evaluate_and_execute(
+                {
+                    "protocol": "ble",
+                    "device_id": mac.upper(),
+                    "device_name": dev_name,
+                    "event_type": "telemetry",
+                    **telemetry,
+                }
+            )
+
+    def save_sensor_state(self, mac, is_motion, battery, light):
+        self.save_sensor_telemetry(
+            mac,
+            {
+                "motion": bool(is_motion),
+                "battery": battery,
+                "light": light,
+                "property": "motion",
+                "value": bool(is_motion),
+            },
+        )
+
+    async def trigger_ble_device(self, mac, action="press", profile="auto", **kwargs):
         logger.info(
-            f"[Bot] BLE command dispatched for {mac} (Action: {action}, Exit: {proc.returncode})"
+            f"[BLE] Executing command for {mac} (Action: {action}, Profile: {profile})"
+        )
+        ctl_bin = (
+            "/usr/sbin/ble_ctl"
+            if os.path.exists("/usr/sbin/ble_ctl")
+            else "/usr/sbin/switchbot_ctl"
+        )
+        cmd_parts = [
+            ctl_bin,
+            "--mac",
+            mac,
+            "--action",
+            str(action),
+            "--profile",
+            profile,
+        ]
+        if "brightness" in kwargs and kwargs["brightness"] is not None:
+            cmd_parts.extend(["--brightness", str(kwargs["brightness"])])
+        if kwargs.get("rgb"):
+            rgb = kwargs["rgb"]
+            if isinstance(rgb, (tuple, list)):
+                cmd_parts.extend(["--rgb", f"{rgb[0]},{rgb[1]},{rgb[2]}"])
+            else:
+                cmd_parts.extend(["--rgb", str(rgb)])
+        if kwargs.get("raw"):
+            cmd_parts.extend(["--raw", str(kwargs["raw"])])
+        if kwargs.get("handle"):
+            cmd_parts.extend(["--handle", str(kwargs["handle"])])
+
+        cmd = " ".join(cmd_parts)
+        try:
+            proc = await asyncio.create_subprocess_shell(
+                cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await proc.communicate()
+            if proc.returncode != 0 and stderr:
+                logger.warning(
+                    f"[BLE] Command returned {proc.returncode} for {mac}: {stderr.decode(errors='ignore').strip()}"
+                )
+        except OSError as e:
+            logger.error(f"[BLE] Execution error for {cmd}: {e}")
+            return False
+
+        logger.info(
+            f"[BLE] BLE command dispatched for {mac} (Profile: {profile}, Action: {action}, Exit: {proc.returncode})"
         )
         dev_name, _ = self.find_device_name(mac)
+        icon = "💡" if "bulb" in profile else ("🔌" if "plug" in profile else "🤖")
         self.event_logger.log(
             device_name=dev_name,
             device_id=mac,
             protocol="ble",
-            event_type="bot_action",
-            title=f"SwitchBot Bot ({action.upper()})",
-            detail=f"Dispatched BLE command to actuator {mac} (Exit code: {proc.returncode})",
-            icon="🤖",
+            event_type="actuator_action",
+            title=f"BLE Actuator ({action.upper()})",
+            detail=f"Dispatched {profile} command to {mac} (Exit code: {proc.returncode})",
+            icon=icon,
             status="success" if proc.returncode == 0 else "error",
         )
         if getattr(self, "mqtt_client", None):
@@ -709,10 +1379,17 @@ class SinricHubBridge:
                 "ble",
                 mac.upper(),
                 {
-                    "state": state,
+                    "action": action,
+                    "profile": profile,
                     "timestamp": int(time.time()),
+                    **kwargs,
                 },
             )
+        return proc.returncode == 0
+
+    async def trigger_ble_bot(self, mac, state):
+        action = "on" if state else "off"
+        return await self.trigger_ble_device(mac, action=action, profile="switchbot")
 
     def sign_message(self, payload):
         """Serialize the payload ONCE, HMAC those exact bytes, and splice them
@@ -824,6 +1501,24 @@ class SinricHubBridge:
                 },
             )
 
+        if getattr(self, "automation_engine", None):
+            val_str = value.get("state") if isinstance(value, dict) else str(value)
+            self.automation_engine.evaluate_and_execute(
+                {
+                    "protocol": proto,
+                    "device_id": device_id,
+                    "device_name": dev_name,
+                    "event_type": (
+                        "button_click"
+                        if "button" in action.lower() or "doorbell" in action.lower()
+                        else "sensor"
+                    ),
+                    "property": "action",
+                    "action": val_str,
+                    "value": val_str,
+                }
+            )
+
         if not self.ws:
             logger.warning(f"Cannot send {action} event: WebSocket is offline")
             return
@@ -895,11 +1590,29 @@ class SinricHubBridge:
                     status="success",
                 )
                 for dev in self.devices:
-                    if (
-                        dev.get("sinric_id") == device_id
-                        and dev.get("type") == "switch"
-                    ):
-                        await self.trigger_ble_bot(dev.get("mac"), state)
+                    if dev.get("sinric_id") == device_id:
+                        proto = dev.get("protocol", "ble")
+                        if proto == "ble" or dev.get("mac"):
+                            await self.trigger_ble_bot(dev.get("mac"), state)
+                        elif proto == "zigbee":
+                            # 1. Dispatch via native Zigbee bridge if running
+                            if getattr(self, "zigbee", None):
+                                await self.zigbee.send_command(
+                                    dev.get("ieee", dev.get("mac", "")),
+                                    "setPowerState",
+                                    {"state": "On" if state else "Off"},
+                                )
+                            # 2. Dispatch via Zigbee2MQTT if connected
+                            if getattr(self, "mqtt_client", None) and getattr(
+                                self.mqtt_client, "client", None
+                            ):
+                                target = (
+                                    dev.get("name") or dev.get("ieee") or dev.get("mac")
+                                )
+                                self.mqtt_client.client.publish(
+                                    f"zigbee2mqtt/{target}/set",
+                                    json.dumps({"state": "ON" if state else "OFF"}),
+                                )
                         break
 
                 response = {
@@ -983,6 +1696,30 @@ class SinricHubBridge:
                     pkt = await loop.sock_recv(sock, 1024)
                     if not pkt or pkt[0] != 0x04:
                         continue
+
+                    # 1. Multi-brand BLE sensor telemetry decoding via bleparser
+                    if self.ble_parser:
+                        try:
+                            sensor_msg, _ = self.ble_parser.parse_raw_data(pkt)
+                            if sensor_msg and sensor_msg.get("data"):
+                                raw_mac = str(sensor_msg.get("mac", "")).upper()
+                                dev_mac = (
+                                    ":".join(
+                                        raw_mac[i : i + 2]
+                                        for i in range(0, len(raw_mac), 2)
+                                    )
+                                    if ":" not in raw_mac and len(raw_mac) == 12
+                                    else raw_mac
+                                )
+                                self.save_sensor_telemetry(dev_mac, sensor_msg)
+                        except (
+                            ValueError,
+                            TypeError,
+                            KeyError,
+                            AttributeError,
+                        ) as bp_err:
+                            logger.debug(f"[BLE Monitor] BleParser exception: {bp_err}")
+
                     if pkt[1] == 0x3E and len(pkt) > 4 and pkt[3] == 0x02:
                         num = pkt[4]
                         idx = 5
@@ -1089,7 +1826,10 @@ class SinricHubBridge:
         set_led("blue", False)
         set_led("green", True)
         await asyncio.sleep(2.0)
-        if self.zigbee and self.zigbee.permit_remaining > 0:
+        is_pairing = (self.zigbee and self.zigbee.permit_remaining > 0) or (
+            getattr(self, "z2m_permit_until", 0.0) > time.monotonic()
+        )
+        if is_pairing:
             self.set_led_pairing()
         else:
             self.set_led_normal()
@@ -1140,38 +1880,41 @@ class SinricHubBridge:
 
     def persist_devices(self):
         """Save devices to dedicated /etc/sinric_devices.json and sync CONFIG_PATH."""
+        devices_path = os.environ.get("SINRIC_DEVICES", DEVICES_PATH)
+        config_path = os.environ.get("SINRIC_CONFIG", CONFIG_PATH)
         try:
-            self._atomic_json_dump(DEVICES_PATH, self.devices)
+            self._atomic_json_dump(devices_path, self.devices)
         except OSError as e:
-            logger.warning(f"Failed to save {DEVICES_PATH}: {e}")
+            logger.warning(f"Failed to save {devices_path}: {e}")
 
         try:
             cfg = {}
-            if os.path.exists(CONFIG_PATH):
+            if os.path.exists(config_path):
                 try:
-                    with open(CONFIG_PATH, "r") as f:
+                    with open(config_path, "r") as f:
                         cfg = json.load(f)
                 except (OSError, ValueError, json.JSONDecodeError):
                     cfg = {}
             cfg["devices"] = self.devices
-            self._atomic_json_dump(CONFIG_PATH, cfg)
+            self._atomic_json_dump(config_path, cfg)
         except OSError as e:
-            logger.warning(f"Failed to sync {CONFIG_PATH}: {e}")
+            logger.warning(f"Failed to sync {config_path}: {e}")
 
     def persist_credentials(self, key, sec):
         """Save cloud credentials to CONFIG_PATH."""
+        config_path = os.environ.get("SINRIC_CONFIG", CONFIG_PATH)
         self.app_key = key
         self.app_secret = sec
         try:
             cfg = {}
-            if os.path.exists(CONFIG_PATH):
+            if os.path.exists(config_path):
                 try:
-                    with open(CONFIG_PATH, "r") as f:
+                    with open(config_path, "r") as f:
                         cfg = json.load(f)
                 except (OSError, ValueError, json.JSONDecodeError):
                     cfg = {}
             cfg["sinricpro"] = {"app_key": key, "app_secret": sec}
-            self._atomic_json_dump(CONFIG_PATH, cfg)
+            self._atomic_json_dump(config_path, cfg)
             return True
         except OSError as e:
             logger.warning(f"Failed to save credentials: {e}")
@@ -1189,8 +1932,17 @@ class SinricHubBridge:
 
             if cmd == "permit_join":
                 duration = int(data.get("duration", 180))
+                self.z2m_permit_active = True
+                self.z2m_permit_until = time.monotonic() + duration
                 if self.zigbee:
                     await self.zigbee.open_permit_join(duration)
+                if getattr(self, "mqtt_client", None) and getattr(
+                    self.mqtt_client, "client", None
+                ):
+                    self.mqtt_client.client.publish(
+                        "zigbee2mqtt/bridge/request/permit_join",
+                        json.dumps({"value": True, "time": duration}),
+                    )
                 self.set_led_pairing()
                 self.event_logger.log(
                     device_name="Hub Coordinator",
@@ -1202,14 +1954,21 @@ class SinricHubBridge:
                     icon="📡",
                     status="info",
                 )
-                resp["permit_remaining"] = (
-                    self.zigbee.permit_remaining if self.zigbee else duration
-                )
+                resp["permit_remaining"] = duration
                 resp["message"] = f"Pairing mode active for {duration}s"
 
             elif cmd == "permit_stop":
+                self.z2m_permit_active = False
+                self.z2m_permit_until = 0.0
                 if self.zigbee:
                     await self.zigbee.close_permit_join()
+                if getattr(self, "mqtt_client", None) and getattr(
+                    self.mqtt_client, "client", None
+                ):
+                    self.mqtt_client.client.publish(
+                        "zigbee2mqtt/bridge/request/permit_join",
+                        json.dumps({"value": False}),
+                    )
                 self.set_led_normal()
                 self.event_logger.log(
                     device_name="Hub Coordinator",
@@ -1226,8 +1985,21 @@ class SinricHubBridge:
 
             elif cmd == "toggle_pair":
                 duration = int(data.get("duration", 180))
-                if self.zigbee and self.zigbee.permit_remaining > 0:
-                    await self.zigbee.close_permit_join()
+                is_open = (self.zigbee and self.zigbee.permit_remaining > 0) or (
+                    getattr(self, "z2m_permit_until", 0.0) > time.monotonic()
+                )
+                if is_open:
+                    self.z2m_permit_active = False
+                    self.z2m_permit_until = 0.0
+                    if self.zigbee:
+                        await self.zigbee.close_permit_join()
+                    if getattr(self, "mqtt_client", None) and getattr(
+                        self.mqtt_client, "client", None
+                    ):
+                        self.mqtt_client.client.publish(
+                            "zigbee2mqtt/bridge/request/permit_join",
+                            json.dumps({"value": False}),
+                        )
                     self.set_led_normal()
                     self.event_logger.log(
                         device_name="Hub Coordinator",
@@ -1242,8 +2014,17 @@ class SinricHubBridge:
                     resp["permit_remaining"] = 0
                     resp["message"] = "Pairing mode closed"
                 else:
+                    self.z2m_permit_active = True
+                    self.z2m_permit_until = time.monotonic() + duration
                     if self.zigbee:
                         await self.zigbee.open_permit_join(duration)
+                    if getattr(self, "mqtt_client", None) and getattr(
+                        self.mqtt_client, "client", None
+                    ):
+                        self.mqtt_client.client.publish(
+                            "zigbee2mqtt/bridge/request/permit_join",
+                            json.dumps({"value": True, "time": duration}),
+                        )
                     self.set_led_pairing()
                     self.event_logger.log(
                         device_name="Hub Coordinator",
@@ -1255,18 +2036,24 @@ class SinricHubBridge:
                         icon="📡",
                         status="info",
                     )
-                    resp["permit_remaining"] = (
-                        self.zigbee.permit_remaining if self.zigbee else duration
-                    )
+                    resp["permit_remaining"] = duration
                     resp["message"] = f"Pairing mode active for {duration}s"
 
             elif cmd == "status":
-                resp["permit_remaining"] = (
-                    self.zigbee.permit_remaining if self.zigbee else 0
-                )
-                resp["permit_active"] = (
-                    (self.zigbee.permit_remaining > 0) if self.zigbee else False
-                )
+                if self.zigbee:
+                    p_rem = self.zigbee.permit_remaining
+                    p_act = self.zigbee.permit_remaining > 0
+                else:
+                    p_rem = max(
+                        0,
+                        int(
+                            getattr(self, "z2m_permit_until", 0.0) - time.monotonic()
+                        ),
+                    )
+                    p_act = p_rem > 0
+                resp["permit_remaining"] = p_rem
+                resp["permit_active"] = p_act
+                resp["zigbee_mode"] = getattr(self, "zigbee_mode", "z2m")
                 resp["discovered"] = (
                     self.zigbee.discovered_devices if self.zigbee else []
                 )
@@ -1385,6 +2172,70 @@ class SinricHubBridge:
                     "broker": f"{getattr(self.mqtt_client, 'broker_host', '127.0.0.1')}:{getattr(self.mqtt_client, 'broker_port', 1883)}",
                 }
 
+            elif cmd in ("list_automations", "get_automations", "automations"):
+                resp["automations"] = (
+                    self.automation_engine.get_rules() if self.automation_engine else []
+                )
+
+            elif cmd in ("save_automation", "add_automation"):
+                rule = data.get("rule", {})
+                if rule and self.automation_engine:
+                    saved = self.automation_engine.save_rule(rule)
+                    resp["rule"] = saved
+                    resp["message"] = (
+                        f"Automation '{saved.get('name')}' saved successfully"
+                    )
+                else:
+                    resp["success"] = False
+                    resp["error"] = "Invalid automation rule data"
+
+            elif cmd in ("delete_automation", "remove_automation"):
+                rule_id = str(data.get("id", "")).strip()
+                if rule_id and self.automation_engine:
+                    ok = self.automation_engine.delete_rule(rule_id)
+                    resp["success"] = ok
+                    resp["message"] = "Automation deleted" if ok else "Rule not found"
+                else:
+                    resp["success"] = False
+                    resp["error"] = "No rule id provided"
+
+            elif cmd == "toggle_automation":
+                rule_id = str(data.get("id", "")).strip()
+                enabled = bool(data.get("enabled", True))
+                if rule_id and self.automation_engine:
+                    ok = self.automation_engine.toggle_rule(rule_id, enabled)
+                    resp["success"] = ok
+                    resp["message"] = (
+                        f"Automation {'enabled' if enabled else 'disabled'}"
+                    )
+                else:
+                    resp["success"] = False
+                    resp["error"] = "No rule id provided"
+
+            elif cmd == "test_automation":
+                rule_id = str(data.get("id", "")).strip()
+                if rule_id and self.automation_engine:
+                    rule = self.automation_engine.get_rule(rule_id)
+                    if rule:
+                        actions = rule.get("actions", [])
+                        self.automation_engine.execute_actions(
+                            actions,
+                            rule=rule,
+                            trigger_event={
+                                "device_name": "Manual Test",
+                                "action": "test",
+                            },
+                        )
+                        resp["message"] = (
+                            f"Tested {len(actions)} action(s) for '{rule.get('name')}'"
+                        )
+                    else:
+                        resp["success"] = False
+                        resp["error"] = f"Rule '{rule_id}' not found"
+                else:
+                    resp["success"] = False
+                    resp["error"] = "No rule id provided"
+
             else:
                 resp = {"success": False, "error": f"Unknown command: {cmd}"}
 
@@ -1420,14 +2271,35 @@ class SinricHubBridge:
 
         asyncio.create_task(self.ble_monitor_loop())
 
-        # Zigbee -> Sinric bridge (owns the single-client EZSP TCP bridge).
-        self.zigbee = ZigbeeBridge(
-            self.devices,
-            self.send_sensor_event,
-        )
-        self.zigbee.on_device_joined = self._on_device_joined
-        self.zigbee.on_permit_expired = self._on_permit_expired
-        asyncio.create_task(self._zigbee_loop())
+        # Zigbee operating mode: 'z2m' (default, Zigbee2MQTT) or 'native' (legacy bellows)
+        self.zigbee_mode = self.config.get("zigbee_mode", "z2m")
+        if self.zigbee_mode == "z2m":
+            logger.info(
+                "Zigbee mode: 'z2m' active (default). Socket 8888 reserved for Zigbee2MQTT, bridging via Mosquitto."
+            )
+            self.zigbee = None
+        else:
+            global ZigbeeBridge
+            if ZigbeeBridge is None:
+                try:
+                    from zigbee_bridge import ZigbeeBridge
+                except ImportError:
+                    sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+                    try:
+                        from zigbee_bridge import ZigbeeBridge
+                    except Exception as err:
+                        logger.warning(f"Could not load native ZigbeeBridge: {err}")
+            if ZigbeeBridge:
+                self.zigbee = ZigbeeBridge(
+                    self.devices,
+                    self.send_sensor_event,
+                    loop=self.loop,
+                )
+                self.zigbee.on_device_joined = self._on_device_joined
+                self.zigbee.on_permit_expired = self._on_permit_expired
+                asyncio.create_task(self._zigbee_loop())
+            else:
+                self.zigbee = None
 
         # Start local Unix socket for Web GUI and physical WPS button
         if os.path.exists(IPC_SOCKET_PATH):

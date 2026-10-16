@@ -1,283 +1,410 @@
 # Linksys Velop WHW03 Dedicated IoT Hub & Matter Gateway
 
-This project repurposes a **Linksys Velop WHW03** mesh node into a high-performance **Bluetooth Low Energy (BLE)**, **Zigbee 3.0 Coordinator**, and **Matter / Smart Home Gateway**, featuring an immutable base OpenWrt firmware with factory-reset immunity, strict 2.4GHz RF coexistence protection, dual 5GHz Wi-Fi routing, an unmanaged 2-port Gigabit switch, and complete IPv6 GUA/ULA networking.
+## 1. System Overview & Hardware Architecture
 
----
+The Linksys Velop WHW03 V1 is an enterprise-grade tri-band mesh router repurposed as a dedicated multi-protocol **Zigbee 3.0**, **Bluetooth Low Energy (BLE)**, and **Matter** smart home coordinator.
 
-## 1. Hardware Architecture & Verification
+```
+                               Qualcomm IPQ4019 SoC
+                      (Quad-Core ARM Cortex-A7 @ 717 MHz)
+                         512 MB DDR3 RAM | 4 GB eMMC
+                                      │
+       ┌──────────────────────────────┼──────────────────────────────┐
+       │ Internal AXI                 │ BLSP1 SPI1                   │ BLSP1 UART2
+       ▼                              ▼                              ▼
+┌──────────────┐               ┌──────────────┐               ┌──────────────┐
+│  IPQ4019     │               │ Silicon Labs │               │ Qualcomm     │
+│  Dual-MAC    │               │ EM3581 NCP   │               │ CSR8811 A08  │
+│  Switch/Wi-Fi│               │ (Zigbee 3.0) │               │ (BLE 5.0)    │
+└──────┬───────┘               └──────┬───────┘               └──────┬───────┘
+       │                              │                              │
+       ├─ Port 1 (lan)                └─ /dev/spidev1.0              └─ /dev/ttyMSM2
+       ├─ Port 2 (wan)                   TCP Port 8888                  BCSP @ 115200
+       │  (Bridged to br-lan)            EZSP v8 Framing                LMP 4.2 (0x2918)
+       │                                 Zigbee2MQTT Stack              BlueZ Subsystem
+       ├─ Radio 0: QCA9886 PCIe (5GHz High, wlan-5gh, Ch 100-165)
+       ├─ Radio 2: IPQ4019 Integrated (5GHz Low, wlan-5gl, Ch 36-64)
+       └─ Radio 1: IPQ4019 Integrated (2.4GHz Wi-Fi, wlan-2g) -> PERMANENTLY MUTED
+```
 
-The Linksys Velop WHW03 V1 hardware features two dedicated IoT radio co-processors in addition to its Qualcomm tri-band Wi-Fi radios:
+### Hardware Register & Subsystem Map
 
-| Subsystem | Hardware Controller | Interface / Bus | Kernel Node | Details & Firmware |
+| Subsystem | Hardware Controller | Bus / MMIO Interface | Linux Device Node | Technical Specifications |
 | :--- | :--- | :--- | :--- | :--- |
-| **Host CPU** | Qualcomm IPQ4019 Quad-Core ARMv7 | Internal AXI | SoC | 717 MHz, 512 MB DDR3, 4 GB eMMC |
-| **Zigbee 3.0** | Silicon Labs **EM3581** | SPI Controller 1 | `/dev/spidev1.0` | EZSP v8 NCP firmware, TCP bridge on port `8888` |
-| **Bluetooth LE** | Qualcomm **CSR8811 A08** | BLSP1 UART2 | `/dev/ttyMSM2` | BCSP line discipline, 115200 baud, LMP 4.2 (0x2918) |
-| **5GHz High Wi-Fi** | Qualcomm **QCA9886** PCIe | PCIe Bus 0 | `wlan-5gh` | Channels 100–165 (e.g. 149), 866.7 Mbps VHT80 |
-| **5GHz Low Wi-Fi** | Qualcomm **IPQ4019** Integrated | SoC Radio 2 | `wlan-5gl` | Channels 36–64 (e.g. 36), 866.7 Mbps VHT80 |
-| **2.4GHz Wi-Fi** | Qualcomm **IPQ4019** Integrated | SoC Radio 1 | `wlan-2g` | **Muted / Disabled by default** for Zigbee & BLE coexistence |
-| **Gigabit Switch** | IPQ4019 Integrated Switch | Dual RJ45 | `br-lan` (`lan` + `wan`) | Unified 2-port Gigabit switch, default `192.168.0.1` |
-| **Persistent Storage**| Onboard 4GB eMMC | MMC Host 0 | `/dev/mmcblk0p19` | 3.5 GB ext4 mounted at `/data` (Survives factory resets) |
+| **Host CPU** | Qualcomm IPQ4019 | AXI Internal | `/dev/cpu` | 4x ARM Cortex-A7 @ 717 MHz, 32KB L1 I/D, 512KB L2 |
+| **DRAM** | Nanya NT5CC256M16 | DDR3 Controller | System Memory | 512 MB DDR3-1333, 16-bit bus width |
+| **Storage (eMMC)** | Micron / SanDisk 4GB | Qualcomm SDCC1 | `/dev/mmcblk0` | High-speed eMMC 5.0; Partition 19: 3.5GB ext4 `/data` |
+| **Zigbee Coordinator**| Silicon Labs EM3581 | BLSP1 QUP SPI1 | `/dev/spidev1.0` | EmberZNet 6.7.8.0 NCP; EZSP v8; TCP port `8888` |
+| **Bluetooth Transceiver**| Qualcomm CSR8811 A08 | BLSP1 UART2 | `/dev/ttyMSM2` | BCSP line discipline, 115200 baud, 8N1, LMP 4.2 |
+| **5GHz High Wi-Fi** | Qualcomm QCA9886 | PCIe Gen2 x1 | `wlan-5gh` | 2x2 MU-MIMO, VHT80, Channels 100–165 (`ath10k_pci`) |
+| **5GHz Low Wi-Fi** | Qualcomm IPQ4019 | Internal AHB | `wlan-5gl` | 2x2 MU-MIMO, VHT80, Channels 36–64 (`ath10k_ahb`) |
+| **2.4GHz Wi-Fi** | Qualcomm IPQ4019 | Internal AHB | `wlan-2g` | Disabled (`disabled=1`) for RF coexistence |
+| **Gigabit Switch** | IPQ4019 ESS Switch | Internal GMII/RGMII | `br-lan` (`lan` + `wan`)| 2-port Layer-2 hardware switch; default IP `192.168.0.1` |
+| **Reset Controller** | SoC GPIO Line 60 | GPIO (gpiochip512) | Line `572` | Active-low hardware reset for CSR8811 transceiver |
 
 ---
 
-## 2. Decoupled Firmware & Factory-Reset Immunity
+## 2. Firmware Partitioning & Boot Topology
 
-To eliminate the need to re-flash firmware whenever Python application code or WebGUI assets are updated, the project uses a two-tier decoupled architecture:
+The firmware implements a strict separation of concerns between immutable base operating system layers and persistent runtime data.
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│               Base OpenWrt Firmware (SquashFS /rom)             │
-│  - Linux Kernel 6.6 / 6.12 with ext4 eMMC support               │
-│  - Nginx SSL + uwsgi-cgi (Zero uhttpd)                          │
-│  - BlueZ, Mosquitto, Python 3, odhcp6c, odhcpd-ipv6only         │
-│  - No Firewall (-firewall4 -nftables) for zero drop overhead    │
-└────────────────────────────────┬────────────────────────────────┘
-                                 │
-     Auto-mounts eMMC /dev/mmcblk0p19 -> /data on boot
-                                 ▼
-┌─────────────────────────────────────────────────────────────────┐
-│           Persistent Application Storage (/data/iot-hub)        │
-│  - Application code (/data/iot-hub/app/ & /src/)                │
-│  - Unified Configuration (/data/iot-hub/data/config.json)       │
-│  - SQLite Event History (/data/iot-hub/data/events.sqlite)      │
-│  - Nginx WebGUI symlinks (/data/iot-hub/www/)                   │
-│  - Platform daemons & bin links (/data/iot-hub/bin/ & init.d/)  │
-└─────────────────────────────────────────────────────────────────┘
+/dev/mmcblk0 (4GB eMMC Storage Map)
+┌───────────────────────┬───────────────────────┬───────────────────────────────┐
+│ /dev/mmcblk0p1..p15   │ /dev/mmcblk0p16       │ /dev/mmcblk0p19               │
+│ Bootloader, SBL,      │ OpenWrt /overlay      │ Persistent Data Partition     │
+│ Device Tree, Kernel,  │ (ext4 / f2fs, ~100MB) │ (ext4, ~3.5GB mounted /data)  │
+│ SquashFS (/rom)       │ Formatted on reset    │ Preserved across resets       │
+└───────────────────────┴───────────────────────┴───────────────────────────────┘
 ```
 
-### Factory Reset Immunity
-When an OpenWrt user runs `firstboot` or holds down the physical hardware reset button for 5 seconds, OpenWrt only formats the `/overlay` partition (`/dev/mmcblk0p16`). 
+### Mount Flow and Execution Sequencing
 
-The 3.5GB persistent data partition (`/dev/mmcblk0p19`) is completely unmanaged by OpenWrt's factory reset routines. On first boot following a reset:
-1. `/etc/uci-defaults/15-iot-storage` mounts `/dev/mmcblk0p19` to `/data`.
-2. It invokes [`tools/bootstrap.sh`](tools/bootstrap.sh).
-3. `bootstrap.sh` automatically restores Python path links (`.pth`), symlinks binaries to `/usr/sbin`, links init scripts to `/etc/init.d`, hooks the WebGUI into Nginx, re-mutes the 2.4GHz radio, enforces the `linksys-iot-hub` hostname, and starts all platform daemons.
-
----
-
-## 3. RF Coexistence & Dual 5GHz Wi-Fi Routing
-
-### The 2.4GHz Interference Problem
-On the Linksys WHW03 mainboard, the high-power IPQ4019 2.4GHz Wi-Fi transmitter is located directly adjacent to the Silicon Labs EM3581 Zigbee coordinator (IEEE 802.15.4) and the Qualcomm CSR8811 Bluetooth transceiver (BLE 5.0). Running 2.4GHz Wi-Fi causes packet de-sensing, elevated noise floors, and dropped beacon frames for Zigbee and BLE.
-
-### The Solution: Hardware-Level Wi-Fi Muting & Dual 5GHz Routing
-- **2.4GHz Radio Disabled by Default:** In both [`image_files/etc/config/wireless`](image_files/etc/config/wireless) and [`tools/bootstrap.sh`](tools/bootstrap.sh), `wireless.radio1.disabled='1'` is permanently enforced.
-- **Dual 5GHz Simultaneous Scanning:** The WebGUI and [`web/cgi-bin/api.cgi`](web/cgi-bin/api.cgi) scan both 5GHz radios simultaneously:
-  - Channels $\ge 100$: Automatically routed through `radio0` (`wlan-5gh`, QCA9886 PCIe High-Band).
-  - Channels $36 \le \text{channel} \le 64$: Automatically routed through `radio2` (`wlan-5gl`, IPQ4019 integrated Low-Band).
-- **Zero RF Collisions:** Zigbee 3.0 and BLE operate in an unpolluted 2.4GHz ISM band with maximum reception sensitivity and transmission range.
+1. **Kernel Initialization:** The Linux kernel mounts the read-only SquashFS `/rom` and overlays `/dev/mmcblk0p16` as the writeable rootfs (`/overlay`).
+2. **Firstboot Hook (`/etc/uci-defaults/15-iot-storage`):**
+   - Checks for `/dev/mmcblk0p19`.
+   - If unformatted, runs `mkfs.ext4 -F -L iot_data /dev/mmcblk0p19`.
+   - Mounts `/dev/mmcblk0p19` to `/data`.
+   - Executes `/data/iot-hub/bootstrap.sh start`.
+3. **Procd Service Initialization (`/etc/init.d/iot-storage`):**
+   - Registered at runlevel `START=15` (prior to networking and application daemons).
+   - Validates `/proc/mounts` for `/data`.
+   - Directs `bootstrap.sh` to link application binaries and load modules.
+4. **Bootstrap Runtime Execution (`/data/iot-hub/bootstrap.sh`):**
+   - **Python Module Resolution:** Injects `/data/iot-hub/src`, `/data/iot-hub/app`, and `/data/iot-hub/site-packages` into `/usr/lib/python3*/site-packages/iot_hub.pth`.
+   - **Binary Linking:** Symlinks `ezsp_spi_bridge`, `em3581_btl_tool`, `hub_ctl`, `ble_ctl`, `switchbot_ctl`, and `ezsp-spi-flash` into `/usr/sbin/`.
+   - **Init Linking:** Symlinks daemon scripts into `/etc/init.d/` and registers them with `procd`.
+   - **WebGUI Assets:** Symlinks `/data/iot-hub/www/index.html` and `/data/iot-hub/www/cgi-bin/api.cgi` into Nginx root (`/www/`).
+   - **Hardware Policy Enforcement:** Re-asserts `wireless.radio1.disabled='1'`, bridges ports `lan` + `wan` into `br-lan`, configures IPv6 client interfaces (`lan6`, `wwan6`), and disables firewall drop daemons.
 
 ---
 
-## 4. Unified 2-Port Gigabit Switch & Subnet Safety
+## 3. Radio Frequency (RF) Coexistence & 5GHz Routing
 
-### Bridging the 2 Physical RJ45 Jacks (`br-lan`)
-Unlike a traditional perimeter router with separate WAN and LAN ports, the Linksys IoT Hub operates as an appliance bridge. Both physical Ethernet ports (`lan` and `wan`) are bridged into `br-lan`:
-- **Unmanaged 2-Port Switch:** Both RJ45 ports are interchangeable and switched at 1 Gbps wire speed in the IPQ4019 hardware switch fabric.
-- **Passthrough Connectivity:** Users can plug the home network uplink into *either* port, and connect a secondary wired IoT device (e.g. Philips Hue Bridge, Lutron Caséta, Smart TV, or PC) into the *other* port.
+### 2.4GHz ISM Band De-sensing Mitigation
+The Silicon Labs EM3581 Zigbee coordinator (IEEE 802.15.4: 2405–2480 MHz) and the Qualcomm CSR8811 Bluetooth transceiver (BLE 5.0: 2402–2480 MHz) share the 2.4GHz ISM spectrum. In the WHW03 hardware enclosure, the high-power IPQ4019 2.4GHz Wi-Fi power amplifier introduces co-channel interference and desensitizes adjacent LNA circuits.
 
-### Preventing Subnet Collisions (`192.168.0.1`)
-Most home gateway routers (such as eero Pro 6E, ASUS, Netgear, and ISP modems) assign LAN subnets in `192.168.1.0/24`. The IoT Hub's bridge defaults to **`192.168.0.1/24`** with an isolated DHCP pool (`192.168.0.100–150`). When plugged into an existing home network, `br-lan` operates without conflicting with upstream `192.168.1.1` gateways.
+- **Mute Policy:** `wireless.radio1.disabled='1'` is permanently configured in UCI and verified on boot.
+- **Spectrum Protection:** Zigbee channels 11–26 and BLE advertising channels 37, 38, 39 operate without Wi-Fi carrier collisions.
 
----
-
-## 5. Complete IPv6 Architecture (Matter & ZeroConf Ready)
-
-Matter is built strictly on top of IPv6; it does not support IPv4. To guarantee seamless zero-configuration pairing with Matter controllers (Apple HomePod, Amazon Echo, Google Nest, eero Pro 6E):
-
-- **Dual-Stack IPv6 Client Support:** Both wired switch (`lan6`) and 5GHz Wi-Fi (`wwan6`) run OpenWrt's `odhcp6c` client with `proto 'dhcpv6'` and `reqaddress 'try'`.
-- **Global & Local Addresses:** The hub automatically retrieves Global Unicast Addresses (GUA `2001:...`) and Unique Local Addresses (ULA `fd82:...`) from the home router.
-- **Kernel SLAAC Routing:** Enabled via sysctl `net.ipv6.conf.all.accept_ra = 2`, allowing automatic Stateless Address Autoconfiguration.
-- **mDNS Multicast Transparency:** Matter ZeroConf discovery (`ff02::fb:5353`) and commissioning on UDP port `5540` communicate unimpeded.
-
----
-
-## 6. Base OpenWrt Optimizations
-
-The base firmware image built via GitHub Actions incorporates several optimizations:
-
-- **Nginx Replacing uhttpd:** Replaced `uhttpd` with `nginx-ssl`, `uwsgi`, and `uwsgi-cgi-plugin`, supporting HTTP/2, gzip compression, and pre-configured WebSocket reverse proxies for Matterbridge (`/matter/`) and Zigbee2MQTT (`/z2m/`).
-- **Firewall Elimination:** Stripped `-firewall4` and `-nftables-json`. Because the IoT hub sits behind the home router's perimeter, eliminating the firewall removes packet inspection overhead, frees conntrack RAM, and prevents dropped Matter/mDNS discovery packets.
-- **Kernel Flash Longevity:** Tuned sysctl parameters (`vm.swappiness = 10`, `vm.dirty_ratio = 10`, `fs.inotify.max_user_watches = 16384`, `net.core.somaxconn = 1024`).
-- **Brand Cleanliness:** Removed all legacy ImmortalWrt references across system hostname (`linksys-iot-hub`), description, and ASCII banner.
-
----
-
-## 7. CSR8811 Bluetooth Subsystem Bring-up Journey
-
-Bringing up the onboard Qualcomm CSR8811 Bluetooth controller on modern OpenWrt / Linux kernels presented unique hardware and protocol challenges:
-
-### Challenge 1: The "Silent" BLSP1 UART Port (`/dev/ttyMSM2`)
-- **Symptom:** During initial boot on modern OpenWrt (Linux 6.6 / 6.12), the serial device `/dev/ttyMSM2` (BLSP1 UART2 at MMIO `0x78b0000`, IRQ 33) would refuse all I/O or freeze `hciattach`.
-- **Root Cause:** Qualcomm's clock controller (`gcc-ipq4019`) did not initialize `blsp1_uart2_apps_clk_src` because BLSP1 UART2 lacked an active clock consumer in the upstream DTS.
-- **Solution:** An unbind/bind driver cycle re-registers the clock tree and brings up the peripheral cleanly:
-  ```sh
-  echo -n "78b0000.serial" > /sys/bus/platform/drivers/msm_serial/unbind
-  echo -n "78b0000.serial" > /sys/bus/platform/drivers/msm_serial/bind
-  ```
-  This creates `/dev/ttyMSM2` with `uartclk = 1843200`.
-
-### Challenge 2: Hardware Reset and Power Sequencing
-- **GPIO Line:** The CSR8811 reset pin is routed to SoC GPIO 60 (Linux line `572` in `gpiochip512`).
-- **Sequencing:** To ensure the chip boots from its ROM state:
-  ```sh
-  echo 572 > /sys/class/gpio/export
-  echo out > /sys/class/gpio/gpio572/direction
-  echo 0 > /sys/class/gpio/gpio572/value && sleep 0.1
-  echo 1 > /sys/class/gpio/gpio572/value && sleep 0.2
-  ```
-
-### Challenge 3: Transport Protocol (BCSP) & PSKey Calibration
-- **Protocol:** The CSR8811 communicates via **BCSP (BlueCore Serial Protocol)** with CRC encapsulation, not 4-wire H4:
-  ```sh
-  /usr/bin/hciattach /dev/ttyMSM2 bcsp 115200 noflow
-  ```
-- **Radio Calibration:** To enable full LE reception, factory calibration is loaded using Linksys FCC parameters via `bccmd`:
-  ```sh
-  /usr/bin/bccmd -t HCI -d hci<idx> -b 115200 psload --reset /etc/psr_v1/pb-234-csr8x11-rev2.FCC.psr
-  ```
-  *(Without calibration, the chip accepts HCI commands but cannot receive LE advertising reports).*
-
----
-
-## 8. BLE & Zigbee 3.0 Device Integration
-
-### SwitchBot BLE Integration
-- **SwitchBot Bot (`WoHand`):** Operates under GATT service `cba20d00-224d-11e6-9fb8-0002a5d5c51b`. Writes target value handle `0x0013` (Press: `57 01 00`, Turn ON: `57 01 01`, Turn OFF: `57 01 02`).
-- **SwitchBot Motion Sensor (`WoSensor`):** Broadcasts telemetry beacons under UUID `0xFD3D`. PIR motion status is decoded in real-time from Byte 1 Bit 6 (`0x40`).
-
-### Zigbee 3.0 Coordinator (EM3581 / EZSP v8)
-- Communicates via SPI (`/dev/spidev1.0`) bridged over TCP port `8888` via `/usr/sbin/ezsp_spi_bridge`.
-- Automatically forms and maintains a Zigbee 3.0 mesh with dynamic EZSP v8 16-bit framing, persistent child tables, and standard ZCL cluster support (`0x0006` On/Off, `0x0012` Multistate, `0x0406` Occupancy, `0x0500` IAS Zone).
-
----
-
-## 9. Unified Dynamic Configuration & Web Dashboard
-
-### Unified Configuration (`/data/iot-hub/data/config.json`)
-All device registries, RF coexistence parameters, cloud tokens, network settings, and automation rules are unified in [`src/config_manager.py`](src/config_manager.py):
-- Zero hardcoded mock devices; starts with a completely clean registry.
-- Thread-safe, atomic file writing with automatic directory creation.
-
-### Modern Web Dashboard (`http://192.168.0.1/`)
-A single-page application served via Nginx without external CDN dependencies:
-- **Dashboard:** Real-time Matter fabric status with dynamic QR code generation, radio telemetry, dual IPv4/IPv6 address badges, and CPU/memory gauges.
-- **Devices:** Unified view of BLE and Zigbee devices with instant pairing modals and state toggling.
-- **Automations:** Rule engine for local cross-protocol automations (e.g. Zigbee button click triggering SwitchBot BLE actuation).
-- **Services:** Toggle and configure Sinric Pro, Matterbridge, Zigbee2MQTT, and Home Assistant discovery.
-- **Settings:** Dual 5GHz Wi-Fi scanner and joiner with band indicators (`5GHz High` vs `5GHz Low`), IP assignment (Static / DHCP), and live system logs.
-
----
-
-## 10. Local MQTT, Home Assistant Discovery & Sinric Pro
+### Dual 5GHz Wi-Fi Uplink Architecture
+Internet backhaul is handled exclusively across the two independent 5GHz physical radios:
 
 ```
-[ Alexa / Google Home ]
-          │ (Free Cloud Voice Skills)
-          ▼
-   [ Sinric Pro Cloud ]
-          │ (WebSocket wss://ws.sinric.pro)
-          ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                        Linksys WHW03 5GHz Uplink                       │
+├───────────────────────────────────┬────────────────────────────────────┤
+│ QCA9886 PCIe (radio0)             │ IPQ4019 Integrated (radio2)        │
+│ Netdev: wlan-5gh                  │ Netdev: wlan-5gl                   │
+│ Channels: 100 - 165 (High-Band)   │ Channels: 36 - 64 (Low-Band)       │
+│ Supported: Ch 100, 104, 108, 112, │ Supported: Ch 36, 40, 44, 48,      │
+│            116, 120, 124, 128,    │            52, 56, 60, 64          │
+│            132, 136, 140, 144,    │ (UNII-1 & UNII-2A)                 │
+│            149, 153, 157, 161, 165│                                    │
+│ (DFS & UNII-3)                    │                                    │
+└───────────────────────────────────┴────────────────────────────────────┘
+```
+
+- **Dual-Radio iwinfo Scanning:** [`web/cgi-bin/api.cgi`](web/cgi-bin/api.cgi) issues simultaneous `iwinfo` scans on both `wlan-5gh` and `wlan-5gl`.
+- **Automated Channel Steering:**
+  $$\text{Target Radio} = \begin{cases} \text{radio0} \, (\texttt{wlan-5gh}), & \text{if } \text{Channel} \ge 100 \\ \text{radio2} \, (\texttt{wlan-5gl}), & \text{if } 36 \le \text{Channel} \le 64 \end{cases}$$
+- **Dynamic UCI Reconfiguration:** `connect_5g_wifi()` updates `wireless.sta_5g` or `wireless.sta_5g_low`, binds the active interface to `network.wwan.device`, and reloads `netifd`.
+
+---
+
+## 4. Layer-2 Switch Bridge & IPv4/IPv6 Dual-Stack Specifications
+
+### Unified 2-Port Layer-2 Gigabit Switch
+The physical RJ45 jacks on the rear panel are managed by the IPQ4019 Ethernet Subsystem (ESS) DSA driver:
+- **DSA Port `lan`:** Physical Port 1.
+- **DSA Port `wan`:** Physical Port 2.
+- **Bridge Configuration (`br-lan`):** Both `lan` and `wan` ports are added as slave members of the Linux bridge device `br-lan`. Frames between Port 1 and Port 2 are switched directly in the hardware switch fabric at 1 Gbps line rate.
+- **Port Interchangeability:** Uplink to the main home router can be connected to either port; the remaining port functions as a transparent bridge port for downstream wired devices (e.g. Philips Hue Bridge, Lutron Caséta, Home Assistant).
+
+### Subnet Collision Immunity (`192.168.0.1/24`)
+To prevent IP conflicts with upstream home gateways (e.g. eero Pro 6E, Netgear, ASUS) that default to `192.168.1.1/24`:
+- `br-lan` is statically addressed to **`192.168.0.1`** with netmask `255.255.255.0`.
+- Local dnsmasq pool serves `192.168.0.100` through `192.168.0.150` on the wired ports for direct PC administration.
+
+### Dual-Stack IPv6 Stack for Matter & Thread
+Matter communication requires end-to-end IPv6 connectivity across all controllers, border routers, and bridges.
+
+```
+                               Upstream Router (eero)
+                                  IPv6 RA / SLAAC
+                                  DHCPv6 Server
+                                        │
+                    ┌───────────────────┴───────────────────┐
+                    │ IPv6 Multicast (ff02::fb / port 5353) │
+                    ▼                                       ▼
+        Wireless Uplink (wwan6)                 Wired Switch (lan6)
+        Interface: @wwan                        Interface: br-lan
+        Proto: dhcpv6                           Proto: dhcpv6
+        ReqAddress: try                         ReqAddress: try
+        ReqPrefix: auto                         ReqPrefix: auto
+                    │                                       │
+                    └───────────────────┬───────────────────┘
+                                        │
+                                        ▼
+                         Linksys IoT Hub IPv6 Stack
+                  - GUA Address: 2001:56a:f5da:4200::/64
+                  - ULA Address: fd82:60fc:8218:0::/64
+                  - Link-Local:  fe80::1691:82ff:fe85:1265/64
+                  - Delegated:   fd82:60fc:8218:8::1/62
+                                        │
+                                        ▼
+                           Matter Fabric Core (UDP 5540)
+```
+
+- **Kernel Router Advertisement Tuning:**
+  ```sysctl
+  net.ipv6.conf.all.accept_ra = 2
+  net.ipv6.conf.default.accept_ra = 2
+  net.ipv6.conf.all.forwarding = 0
+  ```
+  Setting `accept_ra = 2` ensures the Linux kernel accepts IPv6 Router Advertisements even when interfaces are attached to bridge devices.
+- **Client Daemons:** `odhcp6c` manages stateful and stateless DHCPv6 leases on `wwan6` and `lan6`.
+- **Address Assignment:** Automatically acquires both Global Unicast Addresses (GUA, `2000::/3`) for internet routing and Unique Local Addresses (ULA, `fd00::/8`) for local Thread/Matter subnet routing.
+
+---
+
+## 5. Zigbee 3.0 Subsystem (Silicon Labs EM3581)
+
+### Hardware Interconnect & Bus Timing
+- **Host Interface:** BLSP1 QUP SPI1 master (`/dev/spidev1.0`).
+- **SPI Parameters:** Mode 0 (CPOL=0, CPHA=0), 8 bits per word, clock rate up to 4 MHz.
+- **Pins:** MOSI, MISO, SCK, CS (Hardware Chip Select), INT (Interrupt Request), RST (Hardware Reset).
+
+### EZSP over TCP Architecture
+The userspace driver `/usr/sbin/ezsp_spi_bridge` handles the physical SPI transaction layer and presents standard ASH-framed serial commands over TCP:
+
+```
 ┌────────────────────────────────────────────────────────┐
-│             Linksys Velop WHW03 IoT Hub                │
-│                                                        │
-│  ┌────────────────────┐      ┌──────────────────────┐  │
-│  │  Silicon Labs NCP  │      │ Qualcomm CSR8811 BLE │  │
-│  │   Zigbee 3.0       │      │  SwitchBot / Sensors │  │
-│  └─────────┬──────────┘      └──────────┬───────────┘  │
-│            └────────────┬───────────────┘              │
-│                         ▼                              │
-│              Local Mosquitto Broker                    │
-│             (Port 1883 / HA Discovery)                 │
-└─────────────────────────┬──────────────────────────────┘
-                          │ (Local LAN MQTT)
-                          ▼
-            [ Home Assistant Instance ]
+│ Zigbee2MQTT / zigbee-herdsman                          │
+│ Driver: ezsp (tcp://127.0.0.1:8888)                    │
+└───────────────────────────┬────────────────────────────┘
+                            │ TCP Stream (Port 8888)
+                            ▼
+┌────────────────────────────────────────────────────────┐
+│ /usr/sbin/ezsp_spi_bridge                              │
+│ - Negotiates EZSP v8 (16-bit Frame IDs)                │
+│ - Translates TCP ASH byte stream to raw SPI frames     │
+│ - Handles SPI wake handshakes and nWAKE assert         │
+└───────────────────────────┬────────────────────────────┘
+                            │ Linux SPI Protocol Driver
+                            ▼
+┌────────────────────────────────────────────────────────┐
+│ /dev/spidev1.0 (BLSP1 QUP SPI Controller)              │
+└───────────────────────────┬────────────────────────────┘
+                            │ Physical SPI Bus
+                            ▼
+┌────────────────────────────────────────────────────────┐
+│ Silicon Labs EM3581 Coprocessor                        │
+│ Firmware: EmberZNet 6.7.8.0 NCP SPI                    │
+└────────────────────────────────────────────────────────┘
 ```
 
-- **Dual-Stack Decoupling:** Even if internet connectivity drops, all sensor events stream locally over MQTT (`127.0.0.1:1883`).
-- **Home Assistant Auto-Discovery:** Publishes MQTT discovery topics on startup (`homeassistant/switch/...`, `homeassistant/binary_sensor/...`).
-- **Sinric Pro Cloud Bridge:** Free integration with Alexa and Google Home without requiring external subscription services.
+- **Protocol Negotiation:** Auto-detects and locks to EZSP v8 with 16-bit frame identification.
+- **TCP Bridge Daemon:** Listens on `127.0.0.1:8888`, allowing standard zigbee-herdsman adapters to connect via `ezsp://127.0.0.1:8888`.
+- **Supported ZCL Clusters:** `0x0000` (Basic), `0x0003` (Identify), `0x0006` (On/Off), `0x0008` (Level Control), `0x0012` (Multistate Input), `0x0400` (Illuminance), `0x0402` (Temperature), `0x0405` (Relative Humidity), `0x0406` (Occupancy Sensing), `0x0500` (IAS Zone).
 
----
-
-## 11. Multi-Gesture Physical WPS Button Integration
-
-The physical button on the WHW03 base is handled by `/etc/rc.wps/10-iot-wps`:
-
-| Gesture Duration | Action Triggered | Indicator LED Behavior |
-| :--- | :--- | :--- |
-| **Short Click (< 3s)** | Open Zigbee Pairing Window (180s) | Breathing blue LED pulsing |
-| **Medium Hold (3s - 7s)**| Re-scan BLE Peripherals & Refresh Cache | Rapid blinking blue LED for 3s |
-| **Long Hold (>= 8s)** | Soft Restart of Platform Daemons | Solid red LED transitioning to blue |
-
----
-
-## 12. Automated Verification & Testing
-
-Every commit and build is verified against a strict automated testing and linting suite:
-- **Unit Tests:** 67 tests passing (`pytest tests/`) covering `config_manager`, dual 5GHz auto-routing, BLE drivers, Zigbee coordinators, and API handlers.
-- **Code Quality:** Python checks with `ruff check` and `ruff format`, JavaScript checks with `biome check`, and shell checks with `shellcheck`.
-
----
-
-## 13. Building & Installation Guide
-
-### Option 1: Base Firmware Image (Recommended for Fresh Nodes)
-The GitHub Actions workflow [`.github/workflows/build-firmware.yml`](.github/workflows/build-firmware.yml) produces:
-- `openwrt-*-squashfs-factory.bin` (for flashing from OEM Linksys firmware)
-- `openwrt-*-squashfs-sysupgrade.bin` (for upgrading existing OpenWrt)
-
-The base image includes Nginx, ext4 eMMC support, Mosquitto, odhcp6c, Python 3, BlueZ, pre-configured 2.4GHz mute, and the unified 2-port switch bridge.
-
-### Option 2: Standalone Package (Existing OpenWrt Nodes)
-To install the application package onto an existing OpenWrt installation on WHW03:
+### NCP Flashing Tool (`em3581_btl_tool`)
+The coprocessor bootloader can be updated in-place via SPI without external JTAG programmers:
 ```sh
-# Copy package bundle to router
-tar -czf linksys-iot-hub.tar.gz tools/ src/ init.d/ web/ firmware/
-scp -O linksys-iot-hub.tar.gz root@<ROUTER_IP>:/tmp/
+/usr/sbin/em3581_btl_tool flash /data/iot-hub/firmware/NCP_SPI_EM3581_678.ebl
+```
+The tool drives nRESET and nWAKE pins, synchronizes with the Ember bootloader via SPI commands (`0x0A`, `0x0B`), and writes XMODEM-CRC blocks directly to flash sectors.
 
-# Extract and install
-ssh root@<ROUTER_IP> "cd /tmp && tar -xzf linksys-iot-hub.tar.gz && ./tools/install.sh"
+---
+
+## 6. Bluetooth Subsystem (Qualcomm CSR8811)
+
+### Hardware Pinout & Peripheral Configuration
+- **UART Port:** BLSP1 UART2 (`/dev/ttyMSM2`, physical MMIO address `0x78b0000`, IRQ 33).
+- **Reset GPIO:** SoC GPIO 60 (Linux sysfs GPIO `572` in `gpiochip512`).
+- **UART Clock Source:** `gcc-ipq4019` branch clock `blsp1_uart2_apps_clk_src`.
+
+### Initialization & Calibration Sequence (`init.d/csr8811`)
+1. **Clock Recovery:** Unbinds and rebinds the `msm_serial` driver to force clock registration:
+   ```sh
+   echo -n "78b0000.serial" > /sys/bus/platform/drivers/msm_serial/unbind
+   echo -n "78b0000.serial" > /sys/bus/platform/drivers/msm_serial/bind
+   ```
+2. **Hardware Power Cycling:** Pulls GPIO 60 low for 100ms, then high for 200ms.
+3. **Transport Attachment:** Initializes BCSP line discipline at 115200 baud:
+   ```sh
+   /usr/bin/hciattach /dev/ttyMSM2 bcsp 115200 noflow
+   ```
+4. **PSKey Firmware Calibration:** Loads Linksys FCC RF parameter tables via `bccmd`:
+   ```sh
+   /usr/bin/bccmd -t HCI -d hci0 -b 115200 psload --reset /etc/psr_v1/pb-234-csr8x11-rev2.FCC.psr
+   ```
+5. **Re-attach & Interface Activation:** Re-runs `hciattach` and activates interface via `hciconfig hci0 up`.
+
+### BLE Device Protocol Details
+- **SwitchBot Bot (`WoHand`):**
+  - GATT Service UUID: `cba20d00-224d-11e6-9fb8-0002a5d5c51b`.
+  - Command Characteristic Handle: **`0x0013`** (`cba20002-224d-11e6-9fb8-0002a5d5c51b`).
+  - Command Frames: Press (`57 01 00`), Turn ON (`57 01 01`), Turn OFF (`57 01 02`).
+- **SwitchBot Motion Sensor (`WoSensor`):**
+  - Service Data UUID: `0xFD3D`.
+  - Byte 1, Bit 6 (`0x40`): PIR Motion State (`0 = clear`, `1 = motion detected`).
+  - Byte 2: Battery Capacity (`0–100%`).
+  - Byte 5: Light Intensity (`1 = dark`, `2 = bright`).
+
+---
+
+## 7. Web Server Architecture & REST API
+
+### Nginx High-Performance Reverse Proxy
+The base image uses Nginx with `uwsgi-cgi` in place of `uhttpd`:
+- **Static Assets:** Cached in-memory with gzip compression.
+- **CGI Execution:** Routed through `uwsgi` UNIX sockets for `/cgi-bin/api.cgi`.
+- **Matterbridge Proxy:** Reverse proxies WebSocket and HTTP traffic to internal Node.js runtime on port `8283`.
+- **Zigbee2MQTT Proxy:** Reverse proxies WebSocket and frontend dashboard on port `8080`.
+
+### REST API Protocol (`/cgi-bin/api.cgi`)
+
+| Action | HTTP Method | Parameters | Response Description |
+| :--- | :--- | :--- | :--- |
+| `status` | `GET` | None | System uptime, CPU, memory, storage free, 5G Wi-Fi IP/SSID/channel, switch bridge IP/IPv6, radio health. |
+| `wifi_scan` | `GET` | None | Scans dual 5GHz bands; returns SSID, RSSI, channel, band (`5GHz High` / `5GHz Low`), target radio. |
+| `wifi_connect`| `POST` | `ssid`, `key`, `channel`, `radio` | Enforces 2.4G mute, configures active 5G STA in UCI, updates `wwan`, reloads Wi-Fi. |
+| `get_network` | `GET` | None | Returns IP, netmask, gateway, DNS, and IPv6 GUA/ULA for `lan`, `wwan`, `lan6`, `wwan6`. |
+| `set_network` | `POST` | `interface`, `proto`, `ipaddr`, `netmask`, `gateway`, `dns` | Updates static IP or DHCP on target interface in UCI. |
+| `devices` | `GET` | None | Returns full registered device array from `/data/iot-hub/data/config.json`. |
+| `save_device` | `POST` | Device JSON object | Upserts device (BLE MAC or Zigbee IEEE) into unified configuration. |
+| `remove_device`| `POST` | `id` | Removes device from registry and notifies MQTT. |
+| `matter_info` | `GET` | None | Returns Matter manual pairing code, passcode, discriminator, and UDP port. |
+| `get_logs` | `GET` | None | Returns last 30 kernel/system log lines via `logread`. |
+
+---
+
+## 8. Unified Configuration Engine (`src/config_manager.py`)
+
+All device mappings, cloud credentials, network configurations, and automation rules are stored in a single atomic JSON file on persistent eMMC:
+- **Location:** `/data/iot-hub/data/config.json`.
+- **Atomic Operations:** Modifications write to a temporary file (`config.json.tmp.<pid>`) followed by `os.replace` to guarantee integrity during power outages.
+
+```json
+{
+  "system": {
+    "version": "1.0.0",
+    "hostname": "linksys-iot-hub"
+  },
+  "devices": [
+    {
+      "id": "00:12:4b:00:23:45:67:89",
+      "ieee": "00:12:4b:00:23:45:67:89",
+      "protocol": "zigbee",
+      "name": "Hallway Button",
+      "type": "button",
+      "model": "3RSB22BZ",
+      "vendor": "Third Reality"
+    },
+    {
+      "id": "aa:bb:cc:dd:ee:01",
+      "mac": "aa:bb:cc:dd:ee:01",
+      "protocol": "ble",
+      "name": "Living Room Bot",
+      "type": "switch",
+      "model": "WoHand",
+      "vendor": "SwitchBot"
+    }
+  ],
+  "services": {
+    "sinricpro": {
+      "enabled": true,
+      "app_key": "YOUR_KEY",
+      "app_secret": "YOUR_SECRET"
+    },
+    "matter": {
+      "enabled": true,
+      "port": 5540
+    },
+    "home_assistant": {
+      "discovery": true
+    }
+  },
+  "automations": [],
+  "network": {
+    "lan": {
+      "ipaddr": "192.168.0.1",
+      "proto": "static"
+    }
+  },
+  "rf_coexistence": {
+    "radio1_2g_disabled": true
+  }
+}
 ```
 
 ---
 
-## 14. Project Structure
+## 9. Build Specifications & ImageBuilder Pipeline
+
+The base firmware is constructed using the OpenWrt ImageBuilder for `ipq40xx/generic`:
+
+### GitHub Actions Workflow (`.github/workflows/build-firmware.yml`)
+- **Target Architecture:** `ipq40xx/generic`
+- **Device Profile:** `linksys_whw03`
+- **Package Manifest:**
+  ```make
+  PACKAGES="nginx-ssl uwsgi uwsgi-cgi-plugin bluez-daemon bluez-utils \
+            bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev \
+            kmod-fs-ext4 e2fsprogs mosquitto-ssl mosquitto-client-ssl \
+            odhcp6c odhcpd-ipv6only python3 python3-pip python3-websockets \
+            python3-asyncio python3-sqlite3 python3-openssl \
+            -uhttpd -ppp -ppp-mod-pppoe -firewall4 -nftables-json"
+  ```
+- **Rootfs Overlay Injection (`FILES="image_files"`):**
+  - `/etc/config/network`: Bridges `lan` + `wan` into `br-lan`, adds `lan6` and `wwan6`.
+  - `/etc/config/wireless`: Puts `radio1` in disabled state, sets `wlan-5gh` and `wlan-5gl` netdevs.
+  - `/etc/sysctl.d/99-iot-hub.conf`: Configures `accept_ra = 2`, dirty ratio writeback limits.
+  - `/etc/nginx/`: Configures reverse proxies and uwsgi CGI handlers.
+  - `/etc/uci-defaults/15-iot-storage`: Firstboot eMMC formatting and bootstrap hook.
+
+---
+
+## 10. Automated Test & Verification Suite
+
+All modifications are verified via native linters and unit test suites:
+- **Test Framework:** `pytest` (67 unit tests covering `api.cgi`, `config_manager`, BLE drivers, and Zigbee protocol parsers).
+- **Python Linting & Formatting:** `ruff check src/ tests/ web/cgi-bin/` and `ruff format --check`.
+- **Shell Validation:** `shellcheck tools/bootstrap.sh tools/install.sh image_files/etc/uci-defaults/15-iot-storage`.
+- **Frontend Syntax Validation:** `biome check web/index.html`.
+
+---
+
+## 11. Repository Structure
 
 ```
 linksys-iot-hub/
 ├── .github/workflows/
-│   └── build-firmware.yml     # CI: base firmware imagebuilder & package builds
-├── image_files/               # Base OpenWrt rootfs overlay
+│   └── build-firmware.yml       # ImageBuilder base firmware & binary build pipeline
+├── image_files/                 # Immutable base firmware overlay (injected by IB)
 │   └── etc/
-│       ├── banner             # Clean Linksys IoT Hub ASCII banner
-│       ├── config/            # Base network, wireless, dhcp, system configs
-│       ├── nginx/             # Nginx configuration & reverse proxies
-│       ├── sysctl.d/          # Flash wear & IPv6 SLAAC system tuning
-│       └── uci-defaults/      # 15-iot-storage firstboot eMMC initialization
+│       ├── banner               # Clean Linksys IoT Hub ASCII banner
+│       ├── config/              # Default network, wireless, dhcp, system configs
+│       ├── nginx/               # Nginx server blocks & reverse proxies
+│       ├── sysctl.d/            # IPv6 SLAAC & flash wear mitigation tuning
+│       └── uci-defaults/        # 15-iot-storage firstboot eMMC initialization hook
 ├── src/
-│   ├── config_manager.py      # Unified JSON configuration store
-│   ├── zigbee_coordinator.py  # Standalone Zigbee 3.0 coordinator (bellows)
-│   └── bridge.c               # EZSP SPI↔TCP bridge daemon
+│   ├── config_manager.py        # Unified JSON configuration manager
+│   ├── zigbee_coordinator.py    # Native EZSP protocol coordinator
+│   └── bridge.c                 # EZSP SPI↔TCP socket bridge daemon
 ├── tools/
-│   ├── bootstrap.sh           # Decoupled platform recovery & setup handler
-│   ├── hub_ctl                # Unified CLI controller
-│   ├── ble_ctl                # Bluetooth Low Energy CLI driver
-│   ├── switchbot_ctl.py       # Raw HCI SwitchBot Bot/Sensor driver
-│   └── install.sh             # Universal deployment script
+│   ├── bootstrap.sh             # Decoupled platform recovery & setup handler
+│   ├── hub_ctl                  # Unified CLI control tool
+│   ├── ble_ctl                  # Direct HCI BLE peripheral driver
+│   ├── switchbot_ctl.py         # Raw socket SwitchBot driver
+│   ├── em3581_btl_tool.c        # In-system SPI firmware bootloader for EM3581
+│   └── install.sh               # Standalone deployment script
 ├── web/
-│   ├── index.html             # Single-page WebGUI dashboard
-│   ├── assets/                # Local QRious QR-code generator (zero CDN)
-│   └── cgi-bin/api.cgi        # Unified JSON REST API
-├── init.d/                    # Service procd scripts (csr8811, ezsp, mosquitto...)
-├── tests/                     # Comprehensive pytest unit test suite (67 tests)
-└── README.md                  # This document
+│   ├── index.html               # Single-page WebGUI dashboard
+│   ├── assets/                  # Local QRious QR-code generator (zero CDN)
+│   └── cgi-bin/api.cgi          # Unified JSON REST API
+├── init.d/                      # procd service management scripts
+├── tests/                       # Pytest unit tests (67 passed tests)
+└── README.md                    # Technical documentation
 ```
-
----
-
-## License
-
-See repository for license details. Hardware-specific calibration profiles (`/etc/psr_v1/*.psr`) belong to their respective vendor and are loaded at runtime.

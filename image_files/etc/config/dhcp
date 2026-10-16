@@ -21,7 +21,3 @@ config dhcp 'lan'
 	option leasetime '12h'
 	option dhcpv4 'server'
 	option dhcpv6 'server'
-
-config dhcp 'wan'
-	option interface 'wan'
-	option ignore '1'

@@ -7,11 +7,15 @@ config interface 'loopback'
 config globals 'globals'
 	option ula_prefix 'fd00:db8:0::/48'
 
+# Linksys WHW03 Unified 2-Port Gigabit Switch Bridge
+# Both physical RJ45 jacks (Port 1 'lan' + Port 2 'wan') are bridged together.
 config device 'br_lan'
 	option name 'br-lan'
 	option type 'bridge'
 	list ports 'lan'
+	list ports 'wan'
 
+# Primary Bridge Interface with default static IP for initial setup and LAN access
 config interface 'lan'
 	option device 'br-lan'
 	option proto 'static'
@@ -19,14 +23,8 @@ config interface 'lan'
 	option netmask '255.255.255.0'
 	option ip6assign '60'
 
-config interface 'wan'
-	option device 'wan'
-	option proto 'dhcp'
-
-config interface 'wan6'
-	option device 'wan'
-	option proto 'dhcpv6'
-
+# Wireless 5GHz Station Uplink (attaches to wlan-5gh or wlan-5gl)
 config interface 'wwan'
 	option proto 'dhcp'
-	option device 'phy0-sta0'
+	option device 'wlan-5gh'
+	option metric '20'

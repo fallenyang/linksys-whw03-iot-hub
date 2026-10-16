@@ -215,34 +215,28 @@ def get_system_status() -> dict:
 
     # Uplink IPs
     ip_5g = "Disconnected"
-    try:
-        p = subprocess.run(
-            ["ip", "-4", "addr", "show", "phy0-sta0"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        m = re.search(r"inet\s+([0-9.]+)", p.stdout)
-        if m:
-            ip_5g = m.group(1)
-        else:
-            p2 = subprocess.run(
-                ["ip", "-4", "addr", "show", "wwan"],
+    for iface_candidate in ("wlan-5gh", "wlan-5gl", "phy0-sta0", "phy2-sta0", "wwan"):
+        try:
+            p = subprocess.run(
+                ["ip", "-4", "addr", "show", iface_candidate],
                 check=False,
                 capture_output=True,
                 text=True,
             )
-            m2 = re.search(r"inet\s+([0-9.]+)", p2.stdout)
-            if m2:
-                ip_5g = m2.group(1)
-    except (OSError, subprocess.SubprocessError):
-        pass
+            m = re.search(r"inet\s+([0-9.]+)", p.stdout)
+            if m:
+                ip_5g = m.group(1)
+                break
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     ssid_5g = "—"
     band_5g = "5GHz"
     channel_5g = 0
     active_radio_5g = "radio0"
     for iface, radio_name, default_band in [
+        ("wlan-5gh", "radio0", "5GHz High"),
+        ("wlan-5gl", "radio2", "5GHz Low"),
         ("phy0-sta0", "radio0", "5GHz High"),
         ("phy2-sta0", "radio2", "5GHz Low"),
     ]:
@@ -269,18 +263,20 @@ def get_system_status() -> dict:
             pass
 
     ip_eth = "Ready / Plug-in"
-    try:
-        p = subprocess.run(
-            ["ip", "-4", "addr", "show", "eth0"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        m = re.search(r"inet\s+([0-9.]+)", p.stdout)
-        if m:
-            ip_eth = m.group(1)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    for eth_candidate in ("br-lan", "lan", "eth0"):
+        try:
+            p = subprocess.run(
+                ["ip", "-4", "addr", "show", eth_candidate],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            m = re.search(r"inet\s+([0-9.]+)", p.stdout)
+            if m:
+                ip_eth = m.group(1)
+                break
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     # Storage
     emmc_mounted = False
@@ -435,6 +431,8 @@ def get_network_details() -> dict:
 
     # Query Wi-Fi ESSID, Band, & Signal for wwan across both 5GHz radios
     for iface, radio_name, default_band in [
+        ("wlan-5gh", "radio0", "5GHz High"),
+        ("wlan-5gl", "radio2", "5GHz Low"),
         ("phy0-sta0", "radio0", "5GHz High"),
         ("phy2-sta0", "radio2", "5GHz Low"),
     ]:
@@ -477,12 +475,14 @@ def scan_5g_wifi_networks() -> list:
     """Scan all 5GHz Wi-Fi networks across Linksys WHW03 dual 5GHz radios.
 
     Hardware radios:
-      - radio0 / phy0-sta0: QCA9886 PCIe, High-Band 5GHz (channels 100-165, e.g. 149)
-      - radio2 / phy2-sta0: IPQ4019 integrated, Low-Band 5GHz (channels 36-64, e.g. 36)
+      - radio0 / wlan-5gh: QCA9886 PCIe, High-Band 5GHz (channels 100-165, e.g. 149)
+      - radio2 / wlan-5gl: IPQ4019 integrated, Low-Band 5GHz (channels 36-64, e.g. 36)
     Note: 2.4GHz Wi-Fi (radio1) is strictly disabled to prevent co-channel RF interference
     with the EM3581 Zigbee coordinator (IEEE 802.15.4) and CSR8811 Bluetooth (BLE 5.0).
     """
     interfaces = [
+        ("wlan-5gh", "radio0", "5GHz High"),
+        ("wlan-5gl", "radio2", "5GHz Low"),
         ("phy0-sta0", "radio0", "5GHz High"),
         ("phy2-sta0", "radio2", "5GHz Low"),
     ]
@@ -515,11 +515,11 @@ def scan_5g_wifi_networks() -> list:
                 if channel >= 100:
                     band = "5GHz High"
                     target_radio = "radio0"
-                    target_device = "phy0-sta0"
+                    target_device = "wlan-5gh"
                 elif 36 <= channel <= 64:
                     band = "5GHz Low"
                     target_radio = "radio2"
-                    target_device = "phy2-sta0"
+                    target_device = "wlan-5gl"
                 else:
                     band = default_band
                     target_radio = radio_name
@@ -551,8 +551,8 @@ def connect_5g_wifi(
     """Configure Linksys WHW03 Wi-Fi uplink strictly on 5GHz radios.
 
     Routes dynamically to:
-      - radio0 (phy0-sta0) for 5GHz High channels (100-165)
-      - radio2 (phy2-sta0) for 5GHz Low channels (36-64)
+      - radio0 (wlan-5gh) for 5GHz High channels (100-165)
+      - radio2 (wlan-5gl) for 5GHz Low channels (36-64)
     Guarantees 2.4GHz radio1 remains disabled to prevent RF interference with Zigbee and BLE.
     """
     if not ssid:
@@ -573,25 +573,25 @@ def connect_5g_wifi(
 
     if target_channel and 36 <= target_channel <= 64:
         target_radio = "radio2"
-        target_device = "phy2-sta0"
+        target_device = "wlan-5gl"
         active_sta = "wireless.sta_5g_low"
         inactive_sta = "wireless.sta_5g"
         band_desc = f"5GHz Low (Ch {target_channel})"
     elif target_channel and target_channel >= 100:
         target_radio = "radio0"
-        target_device = "phy0-sta0"
+        target_device = "wlan-5gh"
         active_sta = "wireless.sta_5g"
         inactive_sta = "wireless.sta_5g_low"
         band_desc = f"5GHz High (Ch {target_channel})"
     else:
         if target_radio == "radio2":
-            target_device = "phy2-sta0"
+            target_device = "wlan-5gl"
             active_sta = "wireless.sta_5g_low"
             inactive_sta = "wireless.sta_5g"
             band_desc = "5GHz Low"
         else:
             target_radio = "radio0"
-            target_device = "phy0-sta0"
+            target_device = "wlan-5gh"
             active_sta = "wireless.sta_5g"
             inactive_sta = "wireless.sta_5g_low"
             band_desc = "5GHz High"
@@ -603,6 +603,7 @@ def connect_5g_wifi(
     # Configure active 5GHz STA interface
     run_uci(["set", f"{active_sta}.disabled=0"])
     run_uci(["set", f"{active_sta}.device={target_radio}"])
+    run_uci(["set", f"{active_sta}.ifname={target_device}"])
     run_uci(["set", f"{active_sta}.network=wwan"])
     run_uci(["set", f"{active_sta}.mode=sta"])
     run_uci(["set", f"{active_sta}.ssid={ssid}"])

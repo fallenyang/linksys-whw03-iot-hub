@@ -152,7 +152,45 @@ enforce_branding() {
     fi
 }
 
-# 8. Start platform services
+# 8. Unified 2-port Gigabit Switch & clean 5GHz Wi-Fi naming
+enforce_network_topology() {
+    if command -v uci >/dev/null 2>&1; then
+        NET_CHANGED=0
+        BR_SEC="$(uci show network 2>/dev/null | grep "name='br-lan'" | head -n1 | cut -d'.' -f2 | cut -d'=' -f1)"
+        [ -z "$BR_SEC" ] && BR_SEC="br_lan"
+
+        BR_PORTS="$(uci get network."${BR_SEC}".ports 2>/dev/null || true)"
+        if ! echo "$BR_PORTS" | grep -qw "wan"; then
+            log "Bridging physical Port 2 ('wan') into unified switch 'br-lan'..."
+            uci add_list network."${BR_SEC}".ports='wan'
+            NET_CHANGED=1
+        fi
+        if uci get network.wan >/dev/null 2>&1; then
+            uci delete network.wan
+            uci -q delete network.wan6
+            NET_CHANGED=1
+        fi
+        if [ "$NET_CHANGED" -eq 1 ]; then
+            uci commit network 2>/dev/null || true
+            /etc/init.d/network reload 2>/dev/null || true
+        fi
+
+        WLAN_CHANGED=0
+        if [ "$(uci get wireless.sta_5g.ifname 2>/dev/null)" != "wlan-5gh" ]; then
+            uci -q set wireless.sta_5g.ifname='wlan-5gh'
+            WLAN_CHANGED=1
+        fi
+        if [ "$(uci get wireless.sta_5g_low.ifname 2>/dev/null)" != "wlan-5gl" ]; then
+            uci -q set wireless.sta_5g_low.ifname='wlan-5gl'
+            WLAN_CHANGED=1
+        fi
+        if [ "$WLAN_CHANGED" -eq 1 ]; then
+            uci commit wireless 2>/dev/null || true
+        fi
+    fi
+}
+
+# 9. Start platform services
 start_services() {
     log "Starting platform daemons..."
     /etc/init.d/mosquitto start 2>/dev/null || true
@@ -167,6 +205,7 @@ setup_python_paths
 link_binaries
 link_init_scripts
 link_web_assets
+enforce_network_topology
 enforce_rf_coexistence
 enforce_branding
 

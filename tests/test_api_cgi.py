@@ -156,7 +156,7 @@ class TestApiCgi:
         assert code == 0
         assert data["success"] is True
         assert data["radio"] == "radio0"
-        assert data["device"] == "phy0-sta0"
+        assert data["device"] == "wlan-5gh"
         assert "5GHz High" in data["band"]
 
     def test_wifi_connect_low_5g(self):
@@ -170,7 +170,7 @@ class TestApiCgi:
         assert code == 0
         assert data["success"] is True
         assert data["radio"] == "radio2"
-        assert data["device"] == "phy2-sta0"
+        assert data["device"] == "wlan-5gl"
         assert "5GHz Low" in data["band"]
 
     def test_wifi_connect_missing_ssid(self):

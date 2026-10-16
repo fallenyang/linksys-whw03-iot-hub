@@ -170,6 +170,31 @@ enforce_network_topology() {
             uci -q delete network.wan6
             NET_CHANGED=1
         fi
+
+        # Ensure IPv6 DHCPv6/SLAAC client interfaces exist for wired and wireless Matter
+        if [ "$(uci get network.wwan6.proto 2>/dev/null)" != "dhcpv6" ]; then
+            log "Configuring IPv6 client interface 'wwan6' for Matter & ZeroConf..."
+            uci set network.wwan6=interface
+            uci set network.wwan6.device='@wwan'
+            uci set network.wwan6.proto='dhcpv6'
+            uci set network.wwan6.reqaddress='try'
+            uci set network.wwan6.reqprefix='auto'
+            NET_CHANGED=1
+        fi
+        if [ "$(uci get network.lan6.proto 2>/dev/null)" != "dhcpv6" ]; then
+            log "Configuring IPv6 client interface 'lan6' on switch 'br-lan'..."
+            uci set network.lan6=interface
+            uci set network.lan6.device='br-lan'
+            uci set network.lan6.proto='dhcpv6'
+            uci set network.lan6.reqaddress='try'
+            uci set network.lan6.reqprefix='auto'
+            NET_CHANGED=1
+        fi
+
+        # Kernel IPv6 SLAAC Router Advertisement acceptance
+        sysctl -w net.ipv6.conf.all.accept_ra=2 >/dev/null 2>&1 || true
+        sysctl -w net.ipv6.conf.default.accept_ra=2 >/dev/null 2>&1 || true
+
         if [ "$NET_CHANGED" -eq 1 ]; then
             uci commit network 2>/dev/null || true
             /etc/init.d/network reload 2>/dev/null || true

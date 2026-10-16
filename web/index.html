@@ -491,6 +491,29 @@
           <div class="metric-sub">4GB Persistent eMMC (/data)</div>
         </div>
       </div>
+
+      <div class="grid-4" style="margin-top:1rem;">
+        <div class="metric-card">
+          <div class="metric-label">5GHz Wi-Fi Uplink</div>
+          <div class="metric-value" id="uplink-ip-val">—</div>
+          <div class="metric-sub" id="uplink-ssid-val">SSID: —</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">2-Port Switch (br-lan)</div>
+          <div class="metric-value" id="eth-ip-val">192.168.0.1</div>
+          <div class="metric-sub">Gigabit Port 1 &amp; Port 2</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Wi-Fi IPv6 (Matter Uplink)</div>
+          <div class="metric-value" id="wifi-ipv6-val" style="font-size:0.75rem; word-break:break-all;">—</div>
+          <div class="metric-sub">GUA / ULA SLAAC</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Wired IPv6 (Matter Fabric)</div>
+          <div class="metric-value" id="eth-ipv6-val" style="font-size:0.75rem; word-break:break-all;">—</div>
+          <div class="metric-sub">ZeroConf Discovery</div>
+        </div>
+      </div>
     </div>
 
     <!-- TAB 2: DEVICES -->
@@ -633,9 +656,8 @@
           <div class="form-group">
             <label class="form-label" for="net-interface-sel">Target Interface</label>
             <select id="net-interface-sel" class="form-select" onchange="onNetworkInterfaceChange()">
-              <option value="wwan">5GHz Wi-Fi Uplink (wwan - phy0-sta0 / phy2-sta0)</option>
-              <option value="lan">Local Network (lan - Default 192.168.0.1)</option>
-              <option value="wan">Ethernet WAN (wan - RJ45)</option>
+              <option value="wwan">5GHz Wi-Fi Uplink (wlan-5gh / wlan-5gl)</option>
+              <option value="lan">Unified 2-Port Switch (br-lan - Default 192.168.0.1)</option>
             </select>
           </div>
           <div class="form-group">
@@ -667,9 +689,14 @@
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:0.5rem;">
-          <span id="current-net-summary" style="font-size:0.8rem; color:var(--text-muted);">
-            Current: 192.168.0.1 (STATIC) on lan
-          </span>
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <span id="current-net-summary" style="font-size:0.8rem; color:var(--text-muted);">
+              Current: 192.168.0.1 (STATIC) on br-lan
+            </span>
+            <span id="current-net-ipv6" style="font-size:0.75rem; color:var(--accent); word-break:break-all;">
+              IPv6 (Matter): Active
+            </span>
+          </div>
           <button type="button" class="btn btn-primary btn-sm" onclick="applyNetworkSettings()">
             💾 Apply Network Configuration
           </button>
@@ -865,9 +892,16 @@
       const storage = data.storage || {};
       document.getElementById('storage-status-val').textContent = storage.emmc_data_mounted ? `${storage.data_free_mb} MB Free` : 'Not mounted';
 
-      document.getElementById('uplink-ip-val').textContent = data.system.uplink_5g_ip || '—';
-      document.getElementById('uplink-ssid-val').textContent = `SSID: ${data.system.uplink_5g_ssid || '—'}`;
-      document.getElementById('eth-ip-val').textContent = data.system.ethernet_wan_ip || '—';
+      const upIp = document.getElementById('uplink-ip-val');
+      if (upIp) upIp.textContent = data.system.uplink_5g_ip || '—';
+      const upSsid = document.getElementById('uplink-ssid-val');
+      if (upSsid) upSsid.textContent = `SSID: ${data.system.uplink_5g_ssid || '—'}`;
+      const ethIp = document.getElementById('eth-ip-val');
+      if (ethIp) ethIp.textContent = data.system.ethernet_wan_ip || '—';
+      const wifiIpv6 = document.getElementById('wifi-ipv6-val');
+      if (wifiIpv6) wifiIpv6.textContent = data.system.uplink_5g_ipv6 || '—';
+      const ethIpv6 = document.getElementById('eth-ipv6-val');
+      if (ethIpv6) ethIpv6.textContent = data.system.ethernet_ipv6 || '—';
     }
 
     function renderMatter(data) {
@@ -1175,6 +1209,11 @@
       const summary = document.getElementById('current-net-summary');
       if (summary) {
         summary.textContent = `Current: ${iface.ip || 'Disconnected'} (${(iface.proto || 'dhcp').toUpperCase()}) on ${selIface}`;
+      }
+
+      const ipv6Summary = document.getElementById('current-net-ipv6');
+      if (ipv6Summary) {
+        ipv6Summary.textContent = iface.ipv6 ? `IPv6 (Matter): ${iface.ipv6}` : 'IPv6: Link-Local (fe80::/64) / Waiting for RA';
       }
 
       if (networkData.wwan) {

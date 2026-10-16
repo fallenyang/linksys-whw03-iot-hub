@@ -23,8 +23,22 @@ config interface 'lan'
 	option netmask '255.255.255.0'
 	option ip6assign '60'
 
-# Wireless 5GHz Station Uplink (attaches to wlan-5gh or wlan-5gl)
+# Wired Ethernet IPv6 Client (retrieves GUA & ULA from home router when connected via cable)
+config interface 'lan6'
+	option device 'br-lan'
+	option proto 'dhcpv6'
+	option reqaddress 'try'
+	option reqprefix 'auto'
+
+# Wireless 5GHz Station IPv4 Uplink (attaches to wlan-5gh or wlan-5gl)
 config interface 'wwan'
 	option proto 'dhcp'
 	option device 'wlan-5gh'
 	option metric '20'
+
+# Wireless 5GHz Station IPv6 Uplink (retrieves GUA & ULA from home Wi-Fi for Matter & Internet)
+config interface 'wwan6'
+	option device '@wwan'
+	option proto 'dhcpv6'
+	option reqaddress 'try'
+	option reqprefix 'auto'

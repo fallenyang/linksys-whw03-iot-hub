@@ -215,6 +215,7 @@ def get_system_status() -> dict:
 
     # Uplink IPs
     ip_5g = "Disconnected"
+    ipv6_5g = "—"
     for iface_candidate in ("wlan-5gh", "wlan-5gl", "phy0-sta0", "phy2-sta0", "wwan"):
         try:
             p = subprocess.run(
@@ -226,6 +227,21 @@ def get_system_status() -> dict:
             m = re.search(r"inet\s+([0-9.]+)", p.stdout)
             if m:
                 ip_5g = m.group(1)
+                break
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    for iface_candidate in ("wlan-5gh", "wlan-5gl", "phy0-sta0", "phy2-sta0", "wwan"):
+        try:
+            p = subprocess.run(
+                ["ip", "-6", "addr", "show", iface_candidate, "scope", "global"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            m = re.search(r"inet6\s+([0-9a-fA-F:]+)", p.stdout)
+            if m:
+                ipv6_5g = m.group(1)
                 break
         except (OSError, subprocess.SubprocessError):
             pass
@@ -263,6 +279,7 @@ def get_system_status() -> dict:
             pass
 
     ip_eth = "Ready / Plug-in"
+    ipv6_eth = "—"
     for eth_candidate in ("br-lan", "lan", "eth0"):
         try:
             p = subprocess.run(
@@ -274,6 +291,21 @@ def get_system_status() -> dict:
             m = re.search(r"inet\s+([0-9.]+)", p.stdout)
             if m:
                 ip_eth = m.group(1)
+                break
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    for eth_candidate in ("br-lan", "lan", "eth0"):
+        try:
+            p = subprocess.run(
+                ["ip", "-6", "addr", "show", eth_candidate, "scope", "global"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            m = re.search(r"inet6\s+([0-9a-fA-F:]+)", p.stdout)
+            if m:
+                ipv6_eth = m.group(1)
                 break
         except (OSError, subprocess.SubprocessError):
             pass
@@ -310,11 +342,13 @@ def get_system_status() -> dict:
             "memory_available_kb": mem_avail,
             "memory_total_kb": mem_total,
             "uplink_5g_ip": ip_5g,
+            "uplink_5g_ipv6": ipv6_5g,
             "uplink_5g_ssid": ssid_5g,
             "uplink_5g_band": band_5g,
             "uplink_5g_channel": channel_5g,
             "uplink_5g_radio": active_radio_5g,
             "ethernet_wan_ip": ip_eth,
+            "ethernet_ipv6": ipv6_eth,
         },
         "storage": {
             "emmc_total_mb": 3817,
@@ -370,6 +404,7 @@ def get_network_details() -> dict:
             "up": True,
             "ip": "192.168.0.1",
             "netmask": "255.255.255.0",
+            "ipv6": "",
             "gateway": "",
             "dns": [],
         },
@@ -378,6 +413,7 @@ def get_network_details() -> dict:
             "up": False,
             "ip": "",
             "netmask": "",
+            "ipv6": "",
             "gateway": "",
             "dns": [],
             "ssid": "",
@@ -385,20 +421,21 @@ def get_network_details() -> dict:
             "channel": 0,
             "band": "5GHz",
             "radio": "radio0",
-            "device": "phy0-sta0",
+            "device": "wlan-5gh",
         },
         "wan": {
             "proto": "dhcp",
             "up": False,
             "ip": "",
             "netmask": "",
+            "ipv6": "",
             "gateway": "",
             "dns": [],
         },
     }
 
-    # Query ubus for lan, wwan, and wan interfaces
-    for iface in ("lan", "wwan", "wan"):
+    # Query ubus for lan, wwan, lan6, and wwan6 interfaces
+    for iface in ("lan", "wwan", "wan", "lan6", "wwan6"):
         try:
             p = subprocess.run(
                 ["ubus", "call", f"network.interface.{iface}", "status"],
@@ -409,23 +446,30 @@ def get_network_details() -> dict:
             )
             if p.returncode == 0:
                 data = json.loads(p.stdout)
-                res[iface]["up"] = bool(data.get("up"))
-                res[iface]["proto"] = data.get("proto", res[iface]["proto"])
-                addrs = data.get("ipv4-address", [])
-                if addrs:
-                    res[iface]["ip"] = addrs[0].get("address", "")
-                    mask = addrs[0].get("mask", 24)
-                    res[iface]["netmask"] = (
-                        cidr_to_netmask(int(mask))
-                        if isinstance(mask, int)
-                        else str(mask)
-                    )
-                routes = data.get("route", [])
-                for r in routes:
-                    if r.get("target") == "0.0.0.0":
-                        res[iface]["gateway"] = r.get("nexthop", "")
-                        break
-                res[iface]["dns"] = data.get("dns-server", [])
+                target = "wwan" if iface == "wwan6" else ("lan" if iface == "lan6" else iface)
+                if target not in res:
+                    continue
+                if iface in ("lan", "wwan", "wan"):
+                    res[target]["up"] = bool(data.get("up"))
+                    res[target]["proto"] = data.get("proto", res[target]["proto"])
+                    addrs = data.get("ipv4-address", [])
+                    if addrs:
+                        res[target]["ip"] = addrs[0].get("address", "")
+                        mask = addrs[0].get("mask", 24)
+                        res[target]["netmask"] = (
+                            cidr_to_netmask(int(mask))
+                            if isinstance(mask, int)
+                            else str(mask)
+                        )
+                    routes = data.get("route", [])
+                    for r in routes:
+                        if r.get("target") == "0.0.0.0":
+                            res[target]["gateway"] = r.get("nexthop", "")
+                            break
+                    res[target]["dns"] = data.get("dns-server", [])
+                addrs6 = data.get("ipv6-address", [])
+                if addrs6 and not res[target].get("ipv6"):
+                    res[target]["ipv6"] = addrs6[0].get("address", "")
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
             pass
 

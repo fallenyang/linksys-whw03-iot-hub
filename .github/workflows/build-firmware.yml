@@ -73,7 +73,7 @@ jobs:
         run: |
           cd ib-dir
           make image PROFILE="linksys_whw03" \
-            PACKAGES="nginx-ssl uwsgi uwsgi-cgi-plugin bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev kmod-fs-ext4 e2fsprogs mosquitto-ssl mosquitto-client-ssl python3 python3-pip python3-websockets python3-asyncio python3-sqlite3 python3-openssl -uhttpd -ppp -ppp-mod-pppoe -firewall4 -nftables-json" \
+            PACKAGES="nginx-ssl uwsgi uwsgi-cgi-plugin bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev kmod-fs-ext4 e2fsprogs mosquitto-ssl mosquitto-client-ssl odhcp6c odhcpd-ipv6only python3 python3-pip python3-websockets python3-asyncio python3-sqlite3 python3-openssl -uhttpd -ppp -ppp-mod-pppoe -firewall4 -nftables-json" \
             FILES="../files"
 
       - name: Archive Base Firmware Artifacts

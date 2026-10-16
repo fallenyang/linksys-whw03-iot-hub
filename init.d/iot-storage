@@ -27,36 +27,23 @@ start_service() {
     if grep -q " /data " /proc/mounts; then
         mkdir -p /data/opt /data/packages /data/logs \
                  /data/iot-hub/app /data/iot-hub/firmware /data/iot-hub/site-packages \
-                 /data/iot-hub/bin /data/iot-hub/data /data/iot-hub/www/cgi-bin
+                 /data/iot-hub/bin /data/iot-hub/data /data/iot-hub/src \
+                 /data/iot-hub/www/cgi-bin /data/iot-hub/www/assets
 
         if [ ! -e /opt ]; then
             ln -sf /data/opt /opt
         fi
 
         # Link python site-packages from eMMC to keep rootfs overlay tiny
-        if [ -d /usr/lib/python3.13/site-packages ]; then
-            if [ ! -f /usr/lib/python3.13/site-packages/iot_hub.pth ]; then
-                echo "/data/iot-hub/site-packages" > /usr/lib/python3.13/site-packages/iot_hub.pth
+        for py_site in /usr/lib/python3*/site-packages; do
+            if [ -d "$py_site" ] && [ ! -f "$py_site/iot_hub.pth" ]; then
+                echo "/data/iot-hub/site-packages" > "$py_site/iot_hub.pth"
+                echo "/data/iot-hub/src" >> "$py_site/iot_hub.pth"
+                echo "/data/iot-hub/app" >> "$py_site/iot_hub.pth"
             fi
-        fi
+        done
 
         # Ensure symlinks from rootfs to eMMC if files exist in /data/iot-hub
-        if [ -f /data/iot-hub/app/sinric_hub.py ] && [ ! -L /root/sinric_hub.py ]; then
-            [ -f /root/sinric_hub.py ] && mv /root/sinric_hub.py /data/iot-hub/app/
-            ln -sf /data/iot-hub/app/sinric_hub.py /root/sinric_hub.py
-        fi
-        if [ -f /data/iot-hub/app/zigbee_bridge.py ] && [ ! -L /root/zigbee_bridge.py ]; then
-            [ -f /root/zigbee_bridge.py ] && mv /root/zigbee_bridge.py /data/iot-hub/app/
-            ln -sf /data/iot-hub/app/zigbee_bridge.py /root/zigbee_bridge.py
-        fi
-        if [ -f /data/iot-hub/app/zigbee_coordinator.py ] && [ ! -L /root/zigbee_coordinator.py ]; then
-            [ -f /root/zigbee_coordinator.py ] && mv /root/zigbee_coordinator.py /data/iot-hub/app/
-            ln -sf /data/iot-hub/app/zigbee_coordinator.py /root/zigbee_coordinator.py
-        fi
-        if [ -d /data/iot-hub/firmware ] && [ ! -L /root/ncp-fw ]; then
-            [ -d /root/ncp-fw ] && cp -rf /root/ncp-fw/* /data/iot-hub/firmware/ 2>/dev/null && rm -rf /root/ncp-fw
-            ln -sf /data/iot-hub/firmware /root/ncp-fw
-        fi
         if [ -f /data/iot-hub/www/index.html ] && [ ! -L /www/index.html ]; then
             [ -f /www/index.html ] && rm -f /www/index.html
             ln -sf /data/iot-hub/www/index.html /www/index.html
@@ -64,6 +51,15 @@ start_service() {
         if [ -f /data/iot-hub/www/cgi-bin/api.cgi ] && [ ! -L /www/cgi-bin/api.cgi ]; then
             [ -f /www/cgi-bin/api.cgi ] && rm -f /www/cgi-bin/api.cgi
             ln -sf /data/iot-hub/www/cgi-bin/api.cgi /www/cgi-bin/api.cgi
+        fi
+
+        # If decoupled platform bootstrap script exists on eMMC, execute it
+        if [ -f /data/iot-hub/bootstrap.sh ]; then
+            chmod +x /data/iot-hub/bootstrap.sh 2>/dev/null || true
+            logger -t iot-storage "Invoking platform bootstrap: /data/iot-hub/bootstrap.sh..."
+            if ! /data/iot-hub/bootstrap.sh start; then
+                logger -t iot-storage "WARN: Bootstrap script returned non-zero exit code"
+            fi
         fi
     fi
 }

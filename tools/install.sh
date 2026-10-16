@@ -63,59 +63,61 @@ if [ "$1" != "--no-deps" ]; then
 fi
 
 # 3. Create Target Directories
-echo "==> Installing binaries and daemons..."
-mkdir -p /usr/sbin /etc/init.d /root/ncp-fw /www/cgi-bin /etc
+echo "==> Preparing eMMC persistent directories and rootfs links..."
+mkdir -p /usr/sbin /etc/init.d /www/cgi-bin /www/assets /data/iot-hub
 
-# 4. Copy Binaries
-[ -f "$DIR/usr/sbin/ezsp_spi_bridge" ] && cp -f "$DIR/usr/sbin/ezsp_spi_bridge" /usr/sbin/
-[ -f "$DIR/usr/sbin/em3581_btl_tool" ] && cp -f "$DIR/usr/sbin/em3581_btl_tool" /usr/sbin/
-[ -f "$DIR/usr/sbin/hub_ctl" ] && cp -f "$DIR/usr/sbin/hub_ctl" /usr/sbin/
-[ -f "$DIR/usr/sbin/ble_ctl" ] && cp -f "$DIR/usr/sbin/ble_ctl" /usr/sbin/
-[ -f "$DIR/usr/sbin/switchbot_ctl" ] && cp -f "$DIR/usr/sbin/switchbot_ctl" /usr/sbin/
-ln -sf /usr/sbin/ble_ctl /usr/sbin/switchbot_ctl 2>/dev/null || true
-[ -f "$DIR/usr/sbin/ezsp-spi-flash" ] && cp -f "$DIR/usr/sbin/ezsp-spi-flash" /usr/sbin/
-chmod +x /usr/sbin/ezsp_spi_bridge /usr/sbin/em3581_btl_tool /usr/sbin/hub_ctl \
-         /usr/sbin/ble_ctl /usr/sbin/switchbot_ctl /usr/sbin/ezsp-spi-flash 2>/dev/null || true
-
-# 5. Copy Init Scripts
-[ -f "$DIR/etc/init.d/csr8811" ] && cp -f "$DIR/etc/init.d/csr8811" /etc/init.d/
-[ -f "$DIR/etc/init.d/ezsp-bridge" ] && cp -f "$DIR/etc/init.d/ezsp-bridge" /etc/init.d/
-[ -f "$DIR/etc/init.d/sinric-bridge" ] && cp -f "$DIR/etc/init.d/sinric-bridge" /etc/init.d/
-[ -f "$DIR/etc/init.d/ble-bridge" ] && cp -f "$DIR/etc/init.d/ble-bridge" /etc/init.d/
-[ -f "$DIR/etc/init.d/iot-storage" ] && cp -f "$DIR/etc/init.d/iot-storage" /etc/init.d/
-chmod +x /etc/init.d/csr8811 /etc/init.d/ezsp-bridge /etc/init.d/sinric-bridge \
-         /etc/init.d/ble-bridge /etc/init.d/iot-storage 2>/dev/null || true
-
-# 6. Initialize eMMC Storage (/data) if partition exists
+# 4. Copy Base Init Script for early storage mount
+[ -f "$DIR/init.d/iot-storage" ] && cp -f "$DIR/init.d/iot-storage" /etc/init.d/
+chmod +x /etc/init.d/iot-storage 2>/dev/null || true
 /etc/init.d/iot-storage enable 2>/dev/null || true
 /etc/init.d/iot-storage start 2>/dev/null || true
 
-# 7. Copy Python daemons & precompiled EM3581 firmware (prefer eMMC /data/iot-hub)
+# 5. Populate Decoupled Platform on /data/iot-hub
 if grep -q " /data " /proc/mounts; then
-    mkdir -p /data/iot-hub/app /data/iot-hub/firmware /data/iot-hub/www/cgi-bin /data/iot-hub/site-packages
-    [ -f "$DIR/root/sinric_hub.py" ] && cp -f "$DIR/root/sinric_hub.py" /data/iot-hub/app/
-    [ -f "$DIR/root/zigbee_bridge.py" ] && cp -f "$DIR/root/zigbee_bridge.py" /data/iot-hub/app/
-    [ -f "$DIR/root/zigbee_coordinator.py" ] && cp -f "$DIR/root/zigbee_coordinator.py" /data/iot-hub/app/
-    [ -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" /data/iot-hub/firmware/
-    ln -sf /data/iot-hub/app/sinric_hub.py /root/sinric_hub.py
-    ln -sf /data/iot-hub/app/zigbee_bridge.py /root/zigbee_bridge.py
-    ln -sf /data/iot-hub/app/zigbee_coordinator.py /root/zigbee_coordinator.py
-    ln -sf /data/iot-hub/firmware /root/ncp-fw
-    [ -f "$DIR/www/index.html" ] && cp -f "$DIR/www/index.html" /data/iot-hub/www/
-    [ -f "$DIR/www/cgi-bin/api.cgi" ] && cp -f "$DIR/www/cgi-bin/api.cgi" /data/iot-hub/www/cgi-bin/
+    mkdir -p /data/iot-hub/bin /data/iot-hub/init.d /data/iot-hub/app \
+             /data/iot-hub/src /data/iot-hub/firmware /data/iot-hub/www/cgi-bin \
+             /data/iot-hub/www/assets /data/iot-hub/site-packages /data/iot-hub/data
+
+    # Install bootstrap handler
+    [ -f "$DIR/tools/bootstrap.sh" ] && cp -f "$DIR/tools/bootstrap.sh" /data/iot-hub/bootstrap.sh
+    chmod +x /data/iot-hub/bootstrap.sh 2>/dev/null || true
+
+    # Binaries
+    for bin in ezsp_spi_bridge em3581_btl_tool hub_ctl ble_ctl switchbot_ctl ezsp-spi-flash; do
+        if [ -f "$DIR/build/$bin" ]; then
+            cp -f "$DIR/build/$bin" /data/iot-hub/bin/
+        elif [ -f "$DIR/tools/$bin" ]; then
+            cp -f "$DIR/tools/$bin" /data/iot-hub/bin/
+        elif [ -f "$DIR/tools/$bin.py" ]; then
+            cp -f "$DIR/tools/$bin.py" "/data/iot-hub/bin/$bin"
+        fi
+        [ -f "/data/iot-hub/bin/$bin" ] && chmod +x "/data/iot-hub/bin/$bin" 2>/dev/null || true
+    done
+    ln -sf ble_ctl /data/iot-hub/bin/switchbot_ctl 2>/dev/null || true
+
+    # Init scripts
+    for svc in csr8811 ezsp-bridge sinric-bridge ble-bridge matterbridge zigbee2mqtt iot-storage; do
+        [ -f "$DIR/init.d/$svc" ] && cp -f "$DIR/init.d/$svc" /data/iot-hub/init.d/
+        [ -f "/data/iot-hub/init.d/$svc" ] && chmod +x "/data/iot-hub/init.d/$svc" 2>/dev/null || true
+    done
+
+    # Python apps and core sources
+    [ -f "$DIR/sinric_bridge/sinric_hub.py" ] && cp -f "$DIR/sinric_bridge/sinric_hub.py" /data/iot-hub/app/
+    [ -f "$DIR/sinric_bridge/zigbee_bridge.py" ] && cp -f "$DIR/sinric_bridge/zigbee_bridge.py" /data/iot-hub/app/
+    [ -f "$DIR/src/zigbee_coordinator.py" ] && cp -f "$DIR/src/zigbee_coordinator.py" /data/iot-hub/app/
+    [ -f "$DIR/src/config_manager.py" ] && cp -f "$DIR/src/config_manager.py" /data/iot-hub/src/
+    [ -f "$DIR/firmware/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/firmware/NCP_SPI_EM3581_678.ebl" /data/iot-hub/firmware/
+
+    # Web Dashboard and API
+    [ -f "$DIR/web/index.html" ] && cp -f "$DIR/web/index.html" /data/iot-hub/www/
+    [ -f "$DIR/web/cgi-bin/api.cgi" ] && cp -f "$DIR/web/cgi-bin/api.cgi" /data/iot-hub/www/cgi-bin/
     chmod +x /data/iot-hub/www/cgi-bin/api.cgi 2>/dev/null || true
-    ln -sf /data/iot-hub/www/index.html /www/index.html
-    ln -sf /data/iot-hub/www/cgi-bin/api.cgi /www/cgi-bin/api.cgi
-else
-    [ -f "$DIR/root/sinric_hub.py" ] && cp -f "$DIR/root/sinric_hub.py" /root/
-    [ -f "$DIR/root/zigbee_bridge.py" ] && cp -f "$DIR/root/zigbee_bridge.py" /root/
-    [ -f "$DIR/root/zigbee_coordinator.py" ] && cp -f "$DIR/root/zigbee_coordinator.py" /root/
-    [ -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" /root/ncp-fw/
-    [ -f "$DIR/www/index.html" ] && cp -f "$DIR/www/index.html" /www/
-    [ -f "$DIR/www/cgi-bin/api.cgi" ] && cp -f "$DIR/www/cgi-bin/api.cgi" /www/cgi-bin/
-    chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
+    [ -d "$DIR/web/assets" ] && cp -rf "$DIR/web/assets/"* /data/iot-hub/www/assets/ 2>/dev/null || true
+
+    # Execute platform bootstrap to wire symlinks and launch services
+    echo "==> Executing /data/iot-hub/bootstrap.sh..."
+    /data/iot-hub/bootstrap.sh start || true
 fi
-[ -f "$DIR/etc/sinric_config.json.example" ] && cp -n "$DIR/etc/sinric_config.json.example" /etc/sinric_config.json.example
 
 # 8. Copy LuCI integration if present
 if [ -d "$DIR/usr/share/luci" ]; then
@@ -131,14 +133,6 @@ mkdir -p /etc/rc.wps
 [ -f "$DIR/tools/wps_button_handler.sh" ] && cp -f "$DIR/tools/wps_button_handler.sh" /etc/rc.wps/10-iot-wps
 chmod +x /etc/rc.wps/10-iot-wps 2>/dev/null || true
 
-# 10. Configure Daily Configuration & Network Snapshots (03:00 AM Cron)
-echo "==> Configuring daily configuration snapshot cron job..."
-mkdir -p /etc/crontabs /data/backup
-if ! grep -q "hub_ctl backup" /etc/crontabs/root 2>/dev/null; then
-    echo "0 3 * * * /usr/sbin/hub_ctl backup >/dev/null 2>&1" >> /etc/crontabs/root
-fi
-/etc/init.d/cron enable 2>/dev/null || true
-/etc/init.d/cron restart 2>/dev/null || true
 
 # 11. Enable & Start Services
 echo "==> Enabling services in procd..."

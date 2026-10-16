@@ -1,0 +1,178 @@
+#!/bin/sh
+# -----------------------------------------------------------------------------
+# Linksys Velop WHW03 V1 IoT Hub - Persistence & Bootstrap Handler
+# Guarantees complete platform survival across OpenWrt factory resets.
+# Application code lives decoupled on eMMC (/data/iot-hub).
+# -----------------------------------------------------------------------------
+set -e
+
+HUB_ROOT="/data/iot-hub"
+BIN_DIR="${HUB_ROOT}/bin"
+INIT_DIR="${HUB_ROOT}/init.d"
+APP_DIR="${HUB_ROOT}/app"
+SRC_DIR="${HUB_ROOT}/src"
+WWW_DIR="${HUB_ROOT}/www"
+SITE_PACKAGES="${HUB_ROOT}/site-packages"
+
+log() {
+    echo "[bootstrap] $*"
+    logger -t iot-bootstrap "$*" 2>/dev/null || true
+}
+
+# 1. Verify and mount persistent eMMC /data partition (mmcblk0p19)
+ensure_data_mount() {
+    if ! grep -q " /data " /proc/mounts; then
+        mkdir -p /data
+        if [ -b /dev/mmcblk0p19 ]; then
+            log "Mounting eMMC persistent storage /dev/mmcblk0p19 -> /data..."
+            if ! mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null; then
+                if command -v mkfs.ext4 >/dev/null 2>&1; then
+                    log "Initializing unformatted eMMC partition /dev/mmcblk0p19 with ext4..."
+                    mkfs.ext4 -F -L iot_data /dev/mmcblk0p19 >/dev/null 2>&1
+                    mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data
+                fi
+            fi
+        fi
+    fi
+
+    if ! grep -q " /data " /proc/mounts; then
+        log "ERROR: Persistent storage /data could not be mounted."
+        return 1
+    fi
+
+    mkdir -p /data/opt /data/packages /data/logs \
+             "${BIN_DIR}" "${INIT_DIR}" "${APP_DIR}" "${SRC_DIR}" \
+             "${WWW_DIR}/cgi-bin" "${WWW_DIR}/assets" "${SITE_PACKAGES}" "${HUB_ROOT}/data"
+}
+
+# 2. Python environment & module resolution via .pth
+setup_python_paths() {
+    log "Configuring Python site-packages path links..."
+    for py_site in /usr/lib/python3*/site-packages; do
+        if [ -d "$py_site" ]; then
+            cat << 'EOF' > "${py_site}/iot_hub.pth"
+/data/iot-hub/src
+/data/iot-hub/app
+/data/iot-hub/site-packages
+EOF
+        fi
+    done
+
+    # Ensure /opt symlink to /data/opt for chroot & npm runtimes
+    if [ ! -e /opt ]; then
+        ln -sf /data/opt /opt
+    fi
+}
+
+# 3. Binaries symlinks to /usr/sbin
+link_binaries() {
+    log "Linking hub binaries to /usr/sbin..."
+    mkdir -p /usr/sbin
+    for bin in ezsp_spi_bridge em3581_btl_tool hub_ctl ble_ctl switchbot_ctl ezsp-spi-flash; do
+        if [ -f "${BIN_DIR}/${bin}" ]; then
+            ln -sf "${BIN_DIR}/${bin}" "/usr/sbin/${bin}"
+            chmod +x "/usr/sbin/${bin}" 2>/dev/null || true
+        fi
+    done
+}
+
+# 4. Init scripts symlinks & procd registration
+link_init_scripts() {
+    log "Registering and enabling init services..."
+    mkdir -p /etc/init.d
+
+    for svc in csr8811 ezsp-bridge sinric-bridge ble-bridge matterbridge zigbee2mqtt iot-storage; do
+        if [ -f "${INIT_DIR}/${svc}" ]; then
+            ln -sf "${INIT_DIR}/${svc}" "/etc/init.d/${svc}"
+            chmod +x "/etc/init.d/${svc}" 2>/dev/null || true
+        fi
+    done
+
+    # Enable core platform services in procd
+    /etc/init.d/iot-storage enable 2>/dev/null || true
+    /etc/init.d/mosquitto enable 2>/dev/null || true
+    /etc/init.d/csr8811 enable 2>/dev/null || true
+    /etc/init.d/ezsp-bridge enable 2>/dev/null || true
+    /etc/init.d/matterbridge enable 2>/dev/null || true
+    /etc/init.d/zigbee2mqtt enable 2>/dev/null || true
+
+    # IoT Hub Appliance: Disable firewall if present to guarantee unhindered Matter & mDNS discovery
+    if [ -f /etc/init.d/firewall ]; then
+        /etc/init.d/firewall disable 2>/dev/null || true
+        /etc/init.d/firewall stop 2>/dev/null || true
+    fi
+}
+
+# 5. Web Dashboard symlinks for instant, un-rebuilt updates
+link_web_assets() {
+    log "Linking WebGUI assets..."
+    mkdir -p /www/cgi-bin /www/assets
+
+    if [ -f "${WWW_DIR}/index.html" ]; then
+        rm -f /www/index.html
+        ln -sf "${WWW_DIR}/index.html" /www/index.html
+    fi
+
+    if [ -f "${WWW_DIR}/cgi-bin/api.cgi" ]; then
+        rm -f /www/cgi-bin/api.cgi
+        ln -sf "${WWW_DIR}/cgi-bin/api.cgi" /www/cgi-bin/api.cgi
+        chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
+    fi
+
+    if [ -d "${WWW_DIR}/assets" ]; then
+        cp -rf "${WWW_DIR}/assets/"* /www/assets/ 2>/dev/null || true
+    fi
+}
+
+# 6. Strict RF Coexistence Guardrail (2.4GHz Wi-Fi Disabled)
+enforce_rf_coexistence() {
+    if command -v uci >/dev/null 2>&1; then
+        # Ensure 2.4GHz Wi-Fi (radio1) is disabled by default to eliminate RF collisions
+        # with Silicon Labs EM3581 Zigbee coordinator and CSR8811 Bluetooth
+        RADIO1_DIS="$(uci get wireless.radio1.disabled 2>/dev/null || echo 0)"
+        if [ "$RADIO1_DIS" != "1" ]; then
+            log "Muting 2.4GHz Wi-Fi radio (radio1) for RF coexistence with Zigbee 3.0 & BLE 5.0..."
+            uci set wireless.radio1.disabled='1'
+            uci commit wireless 2>/dev/null || true
+        fi
+    fi
+}
+
+# 7. Brand integrity & Hostname enforcement
+enforce_branding() {
+    if command -v uci >/dev/null 2>&1; then
+        CUR_HOST="$(uci get system.@system[0].hostname 2>/dev/null || true)"
+        if [ "$CUR_HOST" != "linksys-iot-hub" ]; then
+            log "Setting system hostname to 'linksys-iot-hub'..."
+            uci set system.@system[0].hostname='linksys-iot-hub'
+            uci set system.@system[0].description='Linksys IoT Hub'
+            uci commit system 2>/dev/null || true
+            echo "linksys-iot-hub" > /proc/sys/kernel/hostname 2>/dev/null || true
+        fi
+    fi
+}
+
+# 8. Start platform services
+start_services() {
+    log "Starting platform daemons..."
+    /etc/init.d/mosquitto start 2>/dev/null || true
+    /etc/init.d/csr8811 start 2>/dev/null || true
+    /etc/init.d/ezsp-bridge start 2>/dev/null || true
+    /etc/init.d/matterbridge start 2>/dev/null || true
+}
+
+# Main execution entry
+ensure_data_mount
+setup_python_paths
+link_binaries
+link_init_scripts
+link_web_assets
+enforce_rf_coexistence
+enforce_branding
+
+if [ "$1" = "start" ] || [ -z "$1" ]; then
+    start_services
+fi
+
+log "Bootstrap sequence completed successfully."
+exit 0

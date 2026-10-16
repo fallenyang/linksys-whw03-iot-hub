@@ -1,13 +1,31 @@
 #!/usr/bin/env python3
-"""CLI utility to query and control the Linksys WHW03 IoT Hub daemon."""
+"""CLI utility to query and control the Linksys WHW03 IoT Hub daemon and unified configuration."""
 
-import glob
 import json
 import os
 import socket
 import sys
-import tarfile
-import time
+
+# Ensure src/ is importable
+current_dir = os.path.dirname(os.path.abspath(__file__))
+parent_dir = os.path.dirname(current_dir)
+if parent_dir not in sys.path:
+    sys.path.insert(0, parent_dir)
+
+try:
+    from src.config_manager import get_config_manager
+except ImportError:
+    get_config_manager = None
+
+
+def safe_get_config_manager():
+    """Safely obtain ConfigManager instance handling any runtime exceptions."""
+    if callable(get_config_manager):
+        try:
+            return get_config_manager()
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+    return None
 
 IPC_SOCKET_PATH = "/tmp/sinric_hub.sock"
 
@@ -51,11 +69,13 @@ Pairing & Discovery Commands:
   discovered               List newly discovered unconfigured devices
   clear-discovered         Clear the list of discovered devices
 
-Device Configuration Commands:
-  devices                  List all configured devices (/etc/sinric_devices.json)
-  save-device <json>       Add or update a device configuration
+Device & Unified Configuration Commands:
+  get-config               Print complete unified configuration (/data/iot-hub/data/config.json)
+  save-config <json>       Save updated unified configuration
+  devices                  List all paired devices from unified configuration
+  save-device <json>       Add or update a device record in unified configuration
   add <json>               Alias for save-device
-  delete-device <id>       Remove a device by Sinric ID, IEEE, or MAC address
+  delete-device <id>       Remove a device by ID, IEEE, or MAC address
   credentials              Get current Sinric Pro cloud credentials
   save-credentials <k> <s> Save Sinric Pro App Key and App Secret
 
@@ -64,8 +84,10 @@ Activity & Event Log Commands:
   clear-events             Clear device activity and event log
   event-stats              Get event telemetry counters by protocol/device
 
-MQTT & Network Commands:
+MQTT & Storage Commands:
   mqtt-status              Show local Mosquitto MQTT broker status and connection
+  storage                  Show flash and eMMC storage allocation
+  expand-storage           Ensure 4GB eMMC storage partition (/data) is mounted
 
 Automation Commands:
   automations              List all active local automation rules
@@ -73,11 +95,6 @@ Automation Commands:
   delete-automation <id>   Delete an automation rule by ID
   toggle-automation <id> [on|off]  Enable or disable an automation rule
   test-automation <id>     Manually test trigger an automation rule
-
-Backup & Snapshot Commands:
-  backup                   Create a daily configuration and telemetry snapshot to /data/backup/
-  list-backups             List available configuration snapshots
-  restore <filename>       Restore configuration snapshot and reload services
 """
     )
 
@@ -116,8 +133,43 @@ def main():
         res = send_command({"cmd": "clear_discovered"})
         print(json.dumps(res, indent=2))
 
+    elif cmd in ("get-config", "config"):
+        cm = safe_get_config_manager()
+        if cm:
+            cfg = cm.load_config()
+            print(json.dumps({"success": True, "config": cfg}, indent=2))
+        else:
+            print(json.dumps({"success": False, "error": "ConfigManager unavailable"}))
+
+    elif cmd in ("save-config", "saveconfig"):
+        if len(sys.argv) < 3:
+            print(json.dumps({"success": False, "error": "Missing JSON configuration"}))
+            sys.exit(1)
+        try:
+            cfg_data = json.loads(sys.argv[2])
+            cm = safe_get_config_manager()
+            if cm:
+                cm.save_config(cfg_data)
+                print(
+                    json.dumps(
+                        {"success": True, "message": "Unified configuration saved"},
+                        indent=2,
+                    )
+                )
+            else:
+                print(
+                    json.dumps({"success": False, "error": "ConfigManager unavailable"})
+                )
+        except json.JSONDecodeError as e:
+            print(json.dumps({"success": False, "error": f"Invalid JSON: {e}"}))
+            sys.exit(1)
+
     elif cmd in ("devices", "list-devices", "get-devices"):
         res = send_command({"cmd": "list_devices"})
+        cm = safe_get_config_manager()
+        if not res.get("success") and cm:
+            devs = cm.get_devices()
+            res = {"success": True, "devices": devs}
         print(json.dumps(res, indent=2))
 
     elif cmd in ("save-device", "savedevice", "add"):
@@ -129,6 +181,14 @@ def main():
         try:
             dev_data = json.loads(sys.argv[2])
             res = send_command({"cmd": "save_device", "device": dev_data})
+            cm = safe_get_config_manager()
+            if not res.get("success") and cm:
+                saved = cm.save_device(dev_data)
+                res = {
+                    "success": True,
+                    "device": saved,
+                    "message": "Saved to unified config",
+                }
             print(json.dumps(res, indent=2))
         except json.JSONDecodeError as e:
             print(json.dumps({"success": False, "error": f"Invalid JSON: {e}"}))
@@ -140,6 +200,13 @@ def main():
             sys.exit(1)
         target_id = sys.argv[2]
         res = send_command({"cmd": "delete_device", "id": target_id})
+        cm = safe_get_config_manager()
+        if not res.get("success") and cm:
+            ok = cm.delete_device(target_id)
+            res = {
+                "success": ok,
+                "message": f"Deleted device {target_id}" if ok else "Device not found",
+            }
         print(json.dumps(res, indent=2))
 
     elif cmd in ("credentials", "get-credentials"):
@@ -183,126 +250,6 @@ def main():
         res = send_command({"cmd": "mqtt_status"})
         print(json.dumps(res, indent=2))
 
-    elif cmd in ("backup", "snapshot", "create-backup"):
-        backup_dir = "/data/backup" if os.path.exists("/data") else "/tmp/backup"
-        os.makedirs(backup_dir, exist_ok=True)
-        ts = time.strftime("%Y%m%d_%H%M%S")
-        filename = f"snapshot_{ts}.tar.gz"
-        archive_path = os.path.join(backup_dir, filename)
-
-        items_to_backup = [
-            "/etc/sinric_config.json",
-            "/etc/sinric_devices.json",
-            "/data/iot-hub/data/events.sqlite",
-            "/tmp/events.sqlite",
-            "/root/zigbee.db",
-            "/etc/config/wireless",
-            "/etc/config/network",
-        ]
-
-        included = []
-        try:
-            with tarfile.open(archive_path, "w:gz") as tar:
-                for item in items_to_backup:
-                    if os.path.exists(item):
-                        tar.add(item)
-                        included.append(item)
-
-            pattern = os.path.join(backup_dir, "snapshot_*.tar.gz")
-            existing = sorted(glob.glob(pattern), reverse=True)
-            deleted = []
-            if len(existing) > 14:
-                for old in existing[14:]:
-                    try:
-                        os.unlink(old)
-                        deleted.append(os.path.basename(old))
-                    except OSError:
-                        pass
-
-            stat = os.stat(archive_path)
-            res = {
-                "success": True,
-                "filename": filename,
-                "path": archive_path,
-                "size_bytes": stat.st_size,
-                "size_kb": round(stat.st_size / 1024, 1),
-                "timestamp": ts,
-                "included_files": included,
-                "pruned_backups": deleted,
-                "message": f"Snapshot created ({round(stat.st_size / 1024, 1)} KB) in {backup_dir}",
-            }
-        except Exception as e:
-            res = {"success": False, "error": f"Failed to create snapshot: {e}"}
-        print(json.dumps(res, indent=2))
-
-    elif cmd in ("list-backups", "backups", "snapshots"):
-        backup_dir = "/data/backup" if os.path.exists("/data") else "/tmp/backup"
-        snapshots = []
-        if os.path.exists(backup_dir):
-            files = sorted(glob.glob(os.path.join(backup_dir, "snapshot_*.tar.gz")), reverse=True)
-            for f in files:
-                try:
-                    st = os.stat(f)
-                    snapshots.append({
-                        "filename": os.path.basename(f),
-                        "path": f,
-                        "size_bytes": st.st_size,
-                        "size_kb": round(st.st_size / 1024, 1),
-                        "modified": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
-                    })
-                except OSError:
-                    pass
-        print(json.dumps({"success": True, "backups": snapshots, "backup_dir": backup_dir}, indent=2))
-
-    elif cmd in ("restore", "restore-backup"):
-        if len(sys.argv) < 3:
-            print(json.dumps({"success": False, "error": "Missing backup filename argument"}))
-            sys.exit(1)
-        target = sys.argv[2]
-        backup_dir = "/data/backup" if os.path.exists("/data") else "/tmp/backup"
-        target_path = target if os.path.isabs(target) else os.path.join(backup_dir, target)
-
-        if not os.path.exists(target_path) or not target_path.endswith(".tar.gz"):
-            print(json.dumps({"success": False, "error": f"Backup file '{target_path}' not found"}))
-            sys.exit(1)
-
-        ALLOWED_RESTORE_PATHS = {
-            "/etc/sinric_config.json",
-            "/etc/sinric_devices.json",
-            "/data/iot-hub/data/events.sqlite",
-            "/tmp/events.sqlite",
-            "/root/zigbee.db",
-            "/etc/config/wireless",
-            "/etc/config/network",
-        }
-
-        try:
-            with tarfile.open(target_path, "r:gz") as tar:
-                safe_members = []
-                for member in tar.getmembers():
-                    norm_path = os.path.normpath("/" + member.name.lstrip("/"))
-                    if norm_path not in ALLOWED_RESTORE_PATHS:
-                        raise ValueError(f"Unauthorized file in snapshot archive: {member.name}")
-                    safe_members.append(member)
-                kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
-                tar.extractall(path="/", members=safe_members, **kw)
-
-            rc = os.system("/etc/init.d/sinric-bridge restart >/dev/null 2>&1")
-            if rc != 0 and os.path.exists("/etc/init.d/sinric-bridge"):
-                res = {
-                    "success": False,
-                    "error": f"Snapshot extracted, but /etc/init.d/sinric-bridge restart returned code {rc}",
-                }
-            else:
-                res = {
-                    "success": True,
-                    "message": f"Restored snapshot from {os.path.basename(target_path)} and reloaded services",
-                    "restored_files": [m.name for m in safe_members],
-                }
-        except Exception as e:
-            res = {"success": False, "error": f"Restore failed: {e}"}
-        print(json.dumps(res, indent=2))
-
     elif cmd in ("storage", "disk"):
         st = {}
         data_mounted = False
@@ -318,7 +265,9 @@ def main():
             st["rootfs"] = {
                 "total_mb": round((vfs_root.f_blocks * vfs_root.f_frsize) / 1048576),
                 "free_mb": round((vfs_root.f_bavail * vfs_root.f_frsize) / 1048576),
-                "used_pct": round((1.0 - (vfs_root.f_bavail / max(1, vfs_root.f_blocks))) * 100)
+                "used_pct": round(
+                    (1.0 - (vfs_root.f_bavail / max(1, vfs_root.f_blocks))) * 100
+                ),
             }
         except OSError:
             pass
@@ -328,9 +277,13 @@ def main():
                 st["data_emmc"] = {
                     "mounted": True,
                     "mountpoint": "/data",
-                    "total_mb": round((vfs_data.f_blocks * vfs_data.f_frsize) / 1048576),
+                    "total_mb": round(
+                        (vfs_data.f_blocks * vfs_data.f_frsize) / 1048576
+                    ),
                     "free_mb": round((vfs_data.f_bavail * vfs_data.f_frsize) / 1048576),
-                    "used_pct": round((1.0 - (vfs_data.f_bavail / max(1, vfs_data.f_blocks))) * 100)
+                    "used_pct": round(
+                        (1.0 - (vfs_data.f_bavail / max(1, vfs_data.f_blocks))) * 100
+                    ),
                 }
             except OSError:
                 pass
@@ -338,17 +291,26 @@ def main():
             st["data_emmc"] = {
                 "mounted": False,
                 "partition": "/dev/mmcblk0p19",
-                "note": "Run 'hub_ctl expand-storage' to mount 3.5GB eMMC partition"
+                "note": "Run 'hub_ctl expand-storage' to mount 3.5GB eMMC partition",
             }
         print(json.dumps({"success": True, "storage": st}, indent=2))
 
     elif cmd in ("expand-storage", "mount-data"):
-        os.system("/etc/init.d/iot-storage enable 2>/dev/null; /etc/init.d/iot-storage start 2>/dev/null")
-        res = {"success": True, "message": "Storage expansion service triggered (/data mounted)"}
+        os.system(
+            "/etc/init.d/iot-storage enable 2>/dev/null; /etc/init.d/iot-storage start 2>/dev/null"
+        )
+        res = {
+            "success": True,
+            "message": "Storage expansion service triggered (/data mounted)",
+        }
         print(json.dumps(res, indent=2))
 
     elif cmd in ("automations", "list-automations"):
         res = send_command({"cmd": "list_automations"})
+        cm = safe_get_config_manager()
+        if not res.get("success") and cm:
+            rules = cm.get_automations()
+            res = {"success": True, "automations": rules}
         print(json.dumps(res, indent=2))
 
     elif cmd in ("add-automation", "save-automation"):
@@ -358,6 +320,14 @@ def main():
         try:
             rule_data = json.loads(sys.argv[2])
             res = send_command({"cmd": "save_automation", "rule": rule_data})
+            cm = safe_get_config_manager()
+            if not res.get("success") and cm:
+                saved = cm.save_automation(rule_data)
+                res = {
+                    "success": True,
+                    "rule": saved,
+                    "message": "Saved to unified config",
+                }
             print(json.dumps(res, indent=2))
         except json.JSONDecodeError as e:
             print(f"Error parsing JSON: {e}", file=sys.stderr)
@@ -367,7 +337,15 @@ def main():
         if len(sys.argv) < 3:
             print("Error: rule ID required", file=sys.stderr)
             sys.exit(1)
-        res = send_command({"cmd": "delete_automation", "id": sys.argv[2]})
+        rule_id = sys.argv[2]
+        res = send_command({"cmd": "delete_automation", "id": rule_id})
+        cm = safe_get_config_manager()
+        if not res.get("success") and cm:
+            ok = cm.delete_automation(rule_id)
+            res = {
+                "success": ok,
+                "message": f"Deleted rule {rule_id}" if ok else "Rule not found",
+            }
         print(json.dumps(res, indent=2))
 
     elif cmd == "toggle-automation":
@@ -377,7 +355,14 @@ def main():
         enabled = True
         if len(sys.argv) > 3:
             enabled = sys.argv[3].lower() in ("1", "true", "on", "yes", "enable")
-        res = send_command({"cmd": "toggle_automation", "id": sys.argv[2], "enabled": enabled})
+        rule_id = sys.argv[2]
+        res = send_command(
+            {"cmd": "toggle_automation", "id": rule_id, "enabled": enabled}
+        )
+        cm = safe_get_config_manager()
+        if not res.get("success") and cm:
+            ok = cm.toggle_automation(rule_id, enabled)
+            res = {"success": ok, "message": f"Toggled rule {rule_id} to {enabled}"}
         print(json.dumps(res, indent=2))
 
     elif cmd == "test-automation":

@@ -1,55 +1,48 @@
+"""Unit tests for hub_ctl utility commands."""
+
 import os
 import shutil
-import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from src.config_manager import ConfigManager
 
 
-class TestHubCtlBackup(unittest.TestCase):
+class TestHubCtlCommands(unittest.TestCase):
+    """Test suite for hub_ctl CLI commands."""
+
     def setUp(self):
         self.temp_dir = tempfile.mkdtemp()
-        self.backup_dir = os.path.join(self.temp_dir, "backup")
-        os.makedirs(self.backup_dir, exist_ok=True)
+        self.config_path = os.path.join(self.temp_dir, "config.json")
+        self.cm = ConfigManager(self.config_path)
 
     def tearDown(self):
-        shutil.rmtree(self.temp_dir)
+        if os.path.exists(self.temp_dir):
+            shutil.rmtree(self.temp_dir)
 
-    def test_backup_and_list_backups(self):
-        dummy_file = os.path.join(self.temp_dir, "test_config.json")
-        with open(dummy_file, "w") as f:
-            f.write('{"test": true}')
+    def test_hub_ctl_get_and_save_config(self):
+        """Test hub_ctl get-config and save-config via ConfigManager."""
+        with patch.dict(os.environ, {"IOT_HUB_CONFIG_PATH": self.config_path}):
+            # Test empty devices list
+            self.assertEqual(self.cm.get_devices(), [])
 
-        ts = "20261013_120000"
-        archive_path = os.path.join(self.backup_dir, f"snapshot_{ts}.tar.gz")
-        with tarfile.open(archive_path, "w:gz") as tar:
-            tar.add(dummy_file, arcname="etc/test_config.json")
+            # Save device via config manager
+            self.cm.save_device(
+                {"id": "test_switch", "protocol": "zigbee", "name": "Switch 1"}
+            )
+            devs = self.cm.get_devices()
+            self.assertEqual(len(devs), 1)
+            self.assertEqual(devs[0]["name"], "Switch 1")
 
-        self.assertTrue(os.path.exists(archive_path))
-        self.assertTrue(tarfile.is_tarfile(archive_path))
-
-        with tarfile.open(archive_path, "r:gz") as tar:
-            names = tar.getnames()
-            self.assertIn("etc/test_config.json", names)
-
-    def test_restore_archive(self):
-        target_dir = os.path.join(self.temp_dir, "extracted")
-        os.makedirs(target_dir, exist_ok=True)
-        archive_path = os.path.join(self.backup_dir, "snapshot_test.tar.gz")
-
-        src_file = os.path.join(self.temp_dir, "sample.txt")
-        with open(src_file, "w") as f:
-            f.write("hello restore")
-
-        with tarfile.open(archive_path, "w:gz") as tar:
-            tar.add(src_file, arcname="sample.txt")
-
-        with tarfile.open(archive_path, "r:gz") as tar:
-            tar.extractall(path=target_dir)
-
-        restored_file = os.path.join(target_dir, "sample.txt")
-        self.assertTrue(os.path.exists(restored_file))
-        with open(restored_file) as f:
-            self.assertEqual(f.read(), "hello restore")
+    def test_hub_ctl_device_removal(self):
+        """Test device deletion."""
+        with patch.dict(os.environ, {"IOT_HUB_CONFIG_PATH": self.config_path}):
+            self.cm.save_device(
+                {"id": "removable_device", "protocol": "zigbee", "name": "Plug"}
+            )
+            self.assertTrue(self.cm.delete_device("removable_device"))
+            self.assertEqual(self.cm.get_devices(), [])
 
 
 if __name__ == "__main__":

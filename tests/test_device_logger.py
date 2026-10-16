@@ -79,10 +79,14 @@ class TestDeviceEventLogger(unittest.TestCase):
 
     def test_sqlite_persistence_and_filtering(self):
         logger = DeviceEventLogger(storage_path=self.storage_path)
-        logger.log("Front Door Button", "zigbee_1", "zigbee", "button_press", "Doorbell Click")
+        logger.log(
+            "Front Door Button", "zigbee_1", "zigbee", "button_press", "Doorbell Click"
+        )
         logger.log("SwitchBot Bot", "ble_bot_1", "ble", "bot_action", "Bot Pressed")
         logger.log("Motion Sensor", "ble_motion_1", "ble", "motion", "Motion Detected")
-        logger.log("Cloud Gateway", "cloud_gw", "cloud", "cloud_connected", "Cloud Online")
+        logger.log(
+            "Cloud Gateway", "cloud_gw", "cloud", "cloud_connected", "Cloud Online"
+        )
 
         # Test total events
         all_events = logger.get_events(limit=10)

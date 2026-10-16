@@ -87,9 +87,7 @@ class TestLocalAutomationEngine(unittest.TestCase):
                 "property": "motion",
                 "value": True,
             },
-            "conditions": [
-                {"property": "light", "op": "==", "value": "dark"}
-            ],
+            "conditions": [{"property": "light", "op": "==", "value": "dark"}],
             "actions": [
                 {
                     "type": "zigbee_set",

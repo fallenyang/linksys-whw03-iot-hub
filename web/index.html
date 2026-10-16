@@ -3,2796 +3,1405 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Linksys WHW03 IoT Hub</title>
+  <title>Linksys IoT Hub</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2310b981'><path d='M12 2L2 9l10 7 10-7-10-7zm0 18l-8-5.6v-2.8l8 5.6 8-5.6v2.8L12 20z'/></svg>">
   <style>
     :root {
       --bg: #090d16;
-      --card-bg: #111827;
-      --card-hover: #162033;
-      --border: #1f293d;
-      --primary: #38bdf8;
-      --primary-hover: #0ea5e9;
-      --success: #10b981;
-      --warning: #f59e0b;
+      --surface: #111827;
+      --surface-hover: #1f2937;
+      --surface-card: rgba(17, 24, 39, 0.85);
+      --border: #1e293b;
+      --border-focus: #3b82f6;
+      --primary: #10b981;
+      --primary-hover: #059669;
+      --primary-light: rgba(16, 185, 129, 0.12);
+      --accent: #06b6d4;
+      --accent-light: rgba(6, 182, 212, 0.12);
       --danger: #ef4444;
+      --danger-light: rgba(239, 68, 68, 0.12);
+      --warning: #f59e0b;
       --text: #f8fafc;
       --text-muted: #94a3b8;
-      --surface: #0b1221;
-      --surface-raised: #0f172a;
-      --shadow: 0 10px 30px rgba(0,0,0,0.35);
-      --radius-sm: 8px;
+      --text-subtle: #64748b;
       --radius: 12px;
-      --radius-lg: 14px;
+      --radius-sm: 8px;
+      --shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.4);
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    html { font-size: 15px; }
-
     body {
-      font-family: "SF Pro Display", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background-color: var(--bg);
+      background: var(--bg);
       color: var(--text);
+      font-family: var(--font);
       min-height: 100vh;
-      line-height: 1.45;
+      display: flex;
+      flex-direction: column;
       -webkit-font-smoothing: antialiased;
     }
 
-    /* Subtle ambient depth behind the dark shell */
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: -1;
-      background:
-        radial-gradient(circle at 10% 10%, rgba(56,189,248,0.08) 0%, transparent 35%),
-        radial-gradient(circle at 90% 0%, rgba(16,185,129,0.06) 0%, transparent 30%),
-        radial-gradient(circle at 50% 100%, rgba(245,158,11,0.05) 0%, transparent 35%);
-    }
-
-    .container {
-      width: 100%;
-      max-width: 1080px;
+    .app-container {
+      max-width: 1100px;
       margin: 0 auto;
-      padding: 18px 16px 32px;
+      padding: 1.5rem 1rem;
+      width: 100%;
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 1.25rem;
     }
 
     header {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-      padding-bottom: 16px;
+      justify-content: space-between;
+      padding: 0.5rem 0;
       border-bottom: 1px solid var(--border);
+      padding-bottom: 1rem;
     }
-
-    .brand h1 {
-      font-size: 1.7rem;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      background: linear-gradient(135deg, var(--primary) 0%, #7dd3fc 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .brand p {
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      margin-top: 4px;
-      line-height: 1.4;
-      max-width: 620px;
-    }
-
-    .header-actions {
+    .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
+      gap: 0.75rem;
     }
-
-    .tabs {
-      display: flex;
-      gap: 6px;
-      background: var(--surface-raised);
-      padding: 5px;
-      border-radius: var(--radius);
-      border: 1px solid var(--border);
-      overflow-x: auto;
-      scrollbar-width: none;
-      position: relative;
-    }
-
-    .tabs::-webkit-scrollbar { display: none; }
-
-    .tab-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      padding: 9px 16px;
-      border-radius: 10px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: color 0.2s ease, background 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
-    }
-
-    .tab-btn:hover {
-      color: var(--text);
-      background: rgba(255,255,255,0.05);
-    }
-
-    .tab-btn.active {
-      color: #fff;
-      background: linear-gradient(135deg, #0284c7 0%, var(--primary) 100%);
-      box-shadow: 0 4px 14px rgba(2,132,199,0.35);
-    }
-
-    .tab-content {
-      display: none;
-      opacity: 0;
-      transform: translateY(10px);
-    }
-
-    .tab-content.active {
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-      opacity: 1;
-      transform: none;
-      animation: fadeIn 0.3s ease-out;
-    }
-
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 18px;
-    }
-
-    .card {
-      background: var(--card-bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      box-shadow: var(--shadow);
-      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .card:hover {
-      transform: translateY(-3px);
-      border-color: rgba(56,189,248,0.25);
-      box-shadow: 0 14px 36px rgba(0,0,0,0.45);
-    }
-
-    .card-title {
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .card-title .actions { margin-left: auto; }
-
-    .stat-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      font-size: 0.88rem;
-      padding: 10px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.04);
-    }
-
-    .stat-row:last-child { border-bottom: none; }
-
-    .stat-label { color: var(--text-muted); flex-shrink: 0; }
-
-    .stat-value {
-      font-weight: 600;
-      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-      color: var(--text);
-      text-align: right;
-      word-break: break-all;
-    }
-
-    .stat-value.pending { color: var(--text-muted); font-weight: 500; }
+    .brand svg { width: 32px; height: 32px; fill: var(--primary); }
+    .brand h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand span { font-size: 0.75rem; color: var(--text-muted); font-weight: 500; }
+    .header-actions { display: flex; align-items: center; gap: 0.75rem; }
 
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 3px 10px;
+      gap: 0.35rem;
+      padding: 0.25rem 0.65rem;
       border-radius: 9999px;
-      font-size: 0.7rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      line-height: 1.4;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--surface-hover);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
     }
-
-    .badge-online { background: rgba(16, 185, 129, 0.15); color: var(--success); border: 1px solid rgba(16,185,129,0.35); }
-    .badge-offline { background: rgba(239, 68, 68, 0.15); color: var(--danger); border: 1px solid rgba(239,68,68,0.35); }
-    .badge-primary { background: rgba(56, 189, 248, 0.15); color: var(--primary); border: 1px solid rgba(56,189,248,0.35); }
-    .badge-warning { background: rgba(245, 158, 11, 0.15); color: var(--warning); border: 1px solid rgba(245,158,11,0.35); }
+    .badge-online { background: var(--primary-light); color: var(--primary); border-color: rgba(16, 185, 129, 0.3); }
+    .badge-warning { background: rgba(245, 158, 11, 0.12); color: var(--warning); border-color: rgba(245, 158, 11, 0.3); }
+    .badge-accent { background: var(--accent-light); color: var(--accent); border-color: rgba(6, 182, 212, 0.3); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
     .btn {
-      background: linear-gradient(135deg, #0284c7 0%, var(--primary) 100%);
-      color: #001018;
-      border: none;
-      border-radius: var(--radius-sm);
-      padding: 8px 14px;
-      font-weight: 700;
-      font-size: 0.85rem;
-      cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      transition: filter 0.15s ease, transform 0.1s ease, box-shadow 0.2s ease;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      border-radius: var(--radius-sm);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      border: 1px solid transparent;
+      outline: none;
     }
+    .btn-primary { background: var(--primary); color: #064e3b; }
+    .btn-primary:hover { background: var(--primary-hover); color: #fff; }
+    .btn-outline { background: var(--surface); color: var(--text); border-color: var(--border); }
+    .btn-outline:hover { background: var(--surface-hover); border-color: var(--border-focus); }
+    .btn-danger { background: var(--danger-light); color: var(--danger); border-color: rgba(239, 68, 68, 0.3); }
+    .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 0.35rem 0.75rem; font-size: 0.75rem; }
 
-    .btn:hover { filter: brightness(1.12); }
-    .btn:active { transform: scale(0.98); }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; filter: grayscale(0.4); }
-
-    .btn-green { background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: #001a0f; }
-    .btn-red { background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%); color: #1a0000; }
-    .btn-red:hover { filter: brightness(1.15); }
-    .btn-primary { background: linear-gradient(135deg, #0284c7 0%, var(--primary) 100%); color: #001018; }
-    .btn-outline {
-      background: transparent;
+    .tabs-nav {
+      display: flex;
+      gap: 0.5rem;
+      background: var(--surface);
+      padding: 0.35rem;
+      border-radius: var(--radius);
       border: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .tab-btn {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      border: none;
       color: var(--text-muted);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
     }
-    .btn-outline:hover { color: var(--text); border-color: var(--primary); background: rgba(56,189,248,0.08); }
-
-    .btn-sm { padding: 5px 10px; font-size: 0.75rem; }
-
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-
-    .progress-bar {
-      width: 100%;
-      height: 6px;
-      background: #1f293d;
-      border-radius: 3px;
-      overflow: hidden;
-      margin-top: 4px;
-    }
-
-    .progress-fill {
-      height: 100%;
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
       background: var(--primary);
-      transition: width 0.3s ease;
+      color: #064e3b;
+      box-shadow: 0 2px 8px rgba(16, 185, 129, 0.25);
+    }
+    .tab-btn .count-pill {
+      font-size: 0.7rem;
+      padding: 0.1rem 0.45rem;
+      border-radius: 9999px;
+      background: rgba(0, 0, 0, 0.18);
     }
 
-    .progress-bar.indeterminate .progress-fill {
-      width: 40%;
-      animation: indeterminate 1.2s infinite linear;
-    }
+    .tab-panel { display: none; flex-direction: column; gap: 1.25rem; }
+    .tab-panel.active { display: flex; }
 
-    .device-item {
+    .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 14px;
-      flex-wrap: wrap;
-      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
-    }
-
-    .device-item:hover {
-      background: var(--card-hover);
-      border-color: rgba(56,189,248,0.15);
-    }
-
-    .device-info {
+      padding: 1.25rem;
+      box-shadow: var(--shadow);
       display: flex;
       flex-direction: column;
-      gap: 3px;
-      min-width: 0;
-      flex: 1 1 200px;
+      gap: 1rem;
     }
-
-    .device-name {
-      font-weight: 700;
-      font-size: 0.95rem;
-      color: var(--text);
-      word-break: break-word;
-    }
-
-    .device-meta {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      font-family: monospace;
-      line-height: 1.4;
-    }
-
-    .event-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px 16px;
+    .card-header {
       display: flex;
-      align-items: flex-start;
-      gap: 14px;
-      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
     }
 
-    .event-card:hover {
-      background: var(--card-hover);
-      border-color: rgba(56,189,248,0.25);
+    .matter-card {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 1.5rem;
+      align-items: center;
+      background: linear-gradient(135deg, rgba(17, 24, 39, 0.95) 0%, rgba(30, 41, 59, 0.6) 100%);
+      border: 1px solid rgba(6, 182, 212, 0.3);
+      border-radius: var(--radius);
+      padding: 1.5rem;
     }
-
-    .event-icon-box {
-      font-size: 1.35rem;
-      width: 40px;
-      height: 40px;
+    @media (max-width: 640px) {
+      .matter-card { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+    }
+    .qr-frame {
+      background: #ffffff;
+      padding: 0.75rem;
+      border-radius: var(--radius-sm);
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--surface-raised);
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border);
-      flex-shrink: 0;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      width: 180px;
+      height: 180px;
     }
-
-    .event-body {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-
-    .event-header {
+    .qr-frame canvas { width: 160px; height: 160px; }
+    .matter-details { display: flex; flex-direction: column; gap: 0.75rem; }
+    .matter-code-box {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
+      gap: 0.75rem;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.6rem 0.9rem;
+      width: fit-content;
+    }
+    @media (max-width: 640px) {
+      .matter-code-box { width: 100%; justify-content: center; }
+    }
+    .code-text {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.05em;
+    }
+    .matter-specs {
+      display: flex;
+      gap: 1.25rem;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+    .matter-ecosystems {
+      font-size: 0.75rem;
+      color: var(--text-subtle);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
       flex-wrap: wrap;
     }
 
-    .event-title {
-      font-weight: 700;
-      font-size: 0.92rem;
-      color: var(--text);
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
     }
 
-    .event-time {
-      font-size: 0.74rem;
-      font-family: monospace;
-      color: var(--text-muted);
-      white-space: nowrap;
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .metric-label { font-size: 0.75rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-value { font-size: 1.15rem; font-weight: 700; color: var(--text); }
+    .metric-sub { font-size: 0.72rem; color: var(--text-subtle); }
+
+    .pairing-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.15) 0%, rgba(6, 182, 212, 0.15) 100%);
+      border: 1px solid var(--primary);
+      border-radius: var(--radius-sm);
+      padding: 0.75rem 1.25rem;
+      animation: pulseGlow 2s infinite ease-in-out;
+    }
+    .pairing-banner.active { display: flex; }
+    @keyframes pulseGlow {
+      0%, 100% { border-color: rgba(16, 185, 129, 0.5); }
+      50% { border-color: rgba(6, 182, 212, 0.9); }
     }
 
-    .event-detail {
-      font-size: 0.82rem;
-      color: var(--text-muted);
-      line-height: 1.4;
-      word-break: break-word;
+    .devices-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 1rem;
     }
-
-    .table-wrap {
-      overflow-x: auto;
+    .device-tile {
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
+      padding: 1.1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+      transition: border-color 0.15s ease;
     }
-
-    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; text-align: left; }
-
-    th {
-      color: var(--text-muted);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      font-size: 0.72rem;
-      padding: 12px 10px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(255,255,255,0.02);
+    .device-tile:hover { border-color: var(--border-focus); }
+    .tile-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
     }
+    .tile-info { display: flex; flex-direction: column; gap: 0.2rem; }
+    .tile-name { font-weight: 700; font-size: 0.95rem; cursor: pointer; display: flex; align-items: center; gap: 0.35rem; }
+    .tile-name:hover { color: var(--accent); }
+    .tile-meta { font-size: 0.72rem; color: var(--text-muted); }
+    .tile-actions { display: flex; align-items: center; justify-content: space-between; padding-top: 0.5rem; border-top: 1px solid rgba(255, 255, 255, 0.05); }
 
-    td {
-      padding: 12px 10px;
-      border-bottom: 1px solid rgba(255,255,255,0.04);
-      font-family: monospace;
-      color: var(--text-muted);
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
     }
-
-    tr:last-child td { border-bottom: none; }
-
-    input, textarea, select {
-      width: 100%;
-      background: #090d16;
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--surface-hover);
       border: 1px solid var(--border);
-      color: var(--text);
-      padding: 9px 11px;
-      border-radius: var(--radius-sm);
-      font-size: 0.88rem;
-      font-family: inherit;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      transition: .2s;
+      border-radius: 24px;
     }
-
-    input:focus, textarea:focus, select:focus {
-      outline: none;
-      border-color: var(--primary);
-      box-shadow: 0 0 0 2px rgba(56,189,248,0.15);
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 2px;
+      bottom: 2px;
+      background-color: var(--text-muted);
+      transition: .2s;
+      border-radius: 50%;
     }
+    input:checked + .slider { background-color: var(--primary); border-color: var(--primary); }
+    input:checked + .slider:before { transform: translateX(20px); background-color: #064e3b; }
 
-    textarea { font-family: monospace; resize: vertical; }
-
-    label {
-      font-size: 0.75rem;
+    .empty-state {
+      padding: 3rem 1.5rem;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.75rem;
       color: var(--text-muted);
-      font-weight: 700;
-      margin-bottom: 5px;
-      display: block;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-
-    pre {
-      background: #090d16;
-      border: 1px solid var(--border);
-      padding: 14px;
-      border-radius: var(--radius-sm);
-      font-size: 0.8rem;
-      color: var(--primary);
-      overflow-x: auto;
-      max-height: 260px;
-      line-height: 1.45;
-    }
-
-    .state-msg {
-      font-size: 0.86rem;
-      color: var(--text-muted);
-      padding: 14px;
-      border-radius: var(--radius);
       background: var(--surface);
       border: 1px dashed var(--border);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .state-error { color: var(--danger); border-color: rgba(239,68,68,0.3); background: rgba(239,68,68,0.08); }
-    .state-loading { color: var(--primary); border-style: solid; }
-
-    .spinner {
-      width: 14px;
-      height: 14px;
-      border: 2px solid rgba(56,189,248,0.2);
-      border-top-color: var(--primary);
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px;
     }
+    .empty-state svg { width: 44px; height: 44px; fill: var(--text-subtle); margin-bottom: 0.25rem; }
+    .empty-state h3 { font-size: 1rem; color: var(--text); font-weight: 600; }
+    .empty-state p { font-size: 0.8rem; max-width: 380px; }
 
-    .value-updated { animation: valueFlash 0.6s ease; }
-
-    /* Toast */
-    #toast {
-      position: fixed;
-      bottom: 22px;
-      right: 22px;
-      background: var(--primary);
-      color: #001018;
-      padding: 12px 18px;
-      border-radius: var(--radius);
-      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
-      font-size: 0.85rem;
-      font-weight: 700;
-      opacity: 0;
-      transform: translateY(12px);
-      transition: opacity 0.3s ease, transform 0.3s ease;
-      pointer-events: none;
-      z-index: 100;
-    }
-
-    #toast.show { opacity: 1; transform: translateY(0); }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(10px); }
-      to { opacity: 1; transform: none; }
-    }
-
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    @keyframes indeterminate {
-      0% { transform: translateX(-100%); }
-      100% { transform: translateX(250%); }
-    }
-
-    @keyframes valueFlash {
-      0% { color: var(--primary); text-shadow: 0 0 8px rgba(56,189,248,0.5); }
-      100% { color: inherit; text-shadow: none; }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-      }
-    }
-
-    @media (max-width: 600px) {
-      .brand h1 { font-size: 1.35rem; }
-      .brand p { font-size: 0.75rem; }
-      header { flex-direction: column; align-items: flex-start; }
-      .header-actions { width: 100%; justify-content: space-between; }
-      .tabs { padding: 4px; }
-      .tab-btn { padding: 8px 12px; font-size: 0.78rem; }
-      .grid { grid-template-columns: 1fr; gap: 14px; }
-      .card { padding: 16px; gap: 12px; }
-      .device-item { flex-direction: column; align-items: flex-start; gap: 12px; }
-      .device-item .actions { width: 100%; justify-content: flex-end; }
-      .card-title .actions { margin-left: 0; width: 100%; justify-content: flex-end; }
-    }
-
-    /* Modal styles */
     .modal-overlay {
       position: fixed;
-      inset: 0;
+      top: 0; left: 0; right: 0; bottom: 0;
       background: rgba(0, 0, 0, 0.75);
       backdrop-filter: blur(4px);
       display: none;
       align-items: center;
       justify-content: center;
       z-index: 1000;
-      padding: 16px;
+      padding: 1rem;
     }
     .modal-overlay.active { display: flex; }
-    .modal-card {
-      background: var(--card-bg);
+    .modal-content {
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      max-width: 520px;
+      border-radius: var(--radius);
+      padding: 1.5rem;
       width: 100%;
-      padding: 24px;
+      max-width: 440px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
-      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
-      animation: modalIn 0.2s ease-out;
+      gap: 1.25rem;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);
     }
-    @keyframes modalIn {
-      from { opacity: 0; transform: scale(0.96); }
-      to { opacity: 1; transform: scale(1); }
-    }
-    .modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .modal-title {
-      font-size: 1.1rem;
-      font-weight: 700;
-      color: var(--text);
-    }
-    .close-btn {
-      background: none;
-      border: none;
-      color: var(--text-muted);
-      font-size: 1.2rem;
-      cursor: pointer;
-      padding: 4px 8px;
+    .form-group { display: flex; flex-direction: column; gap: 0.4rem; }
+    .form-label { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
+    .form-input, .form-select {
+      background: var(--bg);
+      border: 1px solid var(--border);
       border-radius: var(--radius-sm);
+      color: var(--text);
+      padding: 0.55rem 0.75rem;
+      font-size: 0.85rem;
+      outline: none;
     }
-    .close-btn:hover { color: var(--text); background: rgba(255,255,255,0.08); }
+    .form-input:focus, .form-select:focus { border-color: var(--primary); }
+
+    .terminal-box {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75rem;
+      color: #38bdf8;
+      max-height: 240px;
+      overflow-y: auto;
+      line-height: 1.4;
+      white-space: pre-wrap;
+    }
   </style>
+  <script src="/assets/qrious.min.js"></script>
 </head>
 <body>
-  <main class="container">
+  <div class="app-container">
     <header>
       <div class="brand">
-        <h1>Linksys WHW03 IoT Hub</h1>
-        <p>Smart Home Gateway • OpenWrt 25.12.5 • Sinric Pro (Alexa / Google) • Zigbee 3.0 • BLE</p>
+        <svg role="img" aria-label="IoT Hub Logo" viewBox="0 0 24 24"><title>Linksys IoT Hub</title><path d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>
+        <div>
+          <h1>Linksys IoT Hub</h1>
+          <span>WHW03 V1 • Unified Architecture</span>
+        </div>
       </div>
       <div class="header-actions">
-        <span id="global-badge" class="badge badge-warning">Loading…</span>
-        <button type="button" class="btn btn-outline btn-sm" onclick="fetchStatus()">🔄 Refresh</button>
+        <span id="hub-status-badge" class="badge badge-online">
+          <span class="dot"></span> Online
+        </span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="fetchStatus()">
+          🔄 Refresh
+        </button>
       </div>
     </header>
 
-    <!-- Hardware Protection & eMMC Storage Status Banner -->
-    <div style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: var(--radius); padding: 8px 14px; font-size: 0.78rem; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <span class="badge badge-online">🔒 HARDWARE LOCKED</span>
-        <span style="color: var(--text);">Exclusively engineered for <strong>Linksys Velop WHW03 V1 (IPQ4019)</strong>. Native SPI &amp; GPIO drivers active.</span>
-      </div>
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <span id="header-emmc-badge" class="badge badge-primary">eMMC 4GB Active</span>
-      </div>
-    </div>
-
-    <!-- Global Pairing Banner -->
-    <div id="global-pairing-banner" style="display:none; background: linear-gradient(135deg, rgba(2,132,199,0.2) 0%, rgba(56,189,248,0.12) 100%); border: 1px solid var(--primary); border-radius: var(--radius); padding: 12px 18px; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; box-shadow: 0 4px 20px rgba(56,189,248,0.15);">
-      <div style="display:flex; align-items:center; gap:12px;">
-        <span class="spinner" style="border-top-color:var(--primary); width:20px; height:20px; border-width:3px;"></span>
-        <div>
-          <div style="font-weight:700; color:var(--text); font-size:0.95rem; display:flex; align-items:center; gap:8px;">
-            <span>🔵 Pairing Mode Active</span>
-            <span id="banner-timer" class="badge badge-primary" style="font-family:monospace; font-size:0.75rem;">180s remaining</span>
-          </div>
-          <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
-            Hub LED is breathing blue. Put your Zigbee device into pairing mode (hold reset 5s). Hub LED flashes green on join!
-          </div>
-        </div>
-      </div>
-      <div class="actions">
-        <button type="button" class="btn btn-outline btn-sm" onclick="stopPermitJoin()" style="border-color:rgba(239,68,68,0.5); color:var(--danger);">Stop Pairing</button>
-      </div>
-    </div>
-
-    <!-- Navigation Tabs -->
-    <nav class="tabs" role="tablist" aria-label="Gateway Navigation Tabs">
-      <button type="button" role="tab" aria-selected="true" class="tab-btn active" onclick="switchTab('tab-overview', this)">🏠 Overview</button>
-      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-ble', this)">📱 Bluetooth &amp; SwitchBot</button>
-      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-zigbee', this)">⚡ Zigbee Network</button>
-      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-automations', this)">⚡ Local Automations</button>
-      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-sinric', this)">☁️ Sinric Pro Cloud</button>
-      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-network', this)">🌐 Wi-Fi &amp; Uplinks</button>
-      <button type="button" role="tab" aria-selected="false" class="tab-btn" onclick="switchTab('tab-logs', this)">📜 Device Activity</button>
+    <nav class="tabs-nav">
+      <button type="button" class="tab-btn active" onclick="switchTab('tab-dashboard', this)">
+        🏠 Dashboard
+      </button>
+      <button type="button" class="tab-btn" onclick="switchTab('tab-devices', this)">
+        ⚡ Devices <span id="nav-dev-count" class="count-pill">0</span>
+      </button>
+      <button type="button" class="tab-btn" onclick="switchTab('tab-automations', this)">
+        ⚙️ Automations <span id="nav-auto-count" class="count-pill">0</span>
+      </button>
+      <button type="button" class="tab-btn" onclick="switchTab('tab-services', this)">
+        ☁️ Services
+      </button>
+      <button type="button" class="tab-btn" onclick="switchTab('tab-settings', this)">
+        🛠️ Settings
+      </button>
     </nav>
 
-    <!-- TAB 1: OVERVIEW -->
-    <div id="tab-overview" role="tabpanel" class="tab-content active">
-      <div class="grid">
-        <div class="card">
+    <!-- TAB 1: DASHBOARD -->
+    <div id="tab-dashboard" class="tab-panel active">
+      <div class="matter-card">
+        <div class="qr-frame">
+          <canvas id="matter-qr-canvas"></canvas>
+        </div>
+        <div class="matter-details">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div style="font-size:1.1rem; font-weight:700; color:var(--text); display:flex; align-items:center; gap:8px;">
+              <span>Matter Bridge Fabric</span>
+              <span id="matter-status-badge" class="badge badge-online">Ready to Pair</span>
+            </div>
+          </div>
+          <div class="matter-code-box">
+            <span id="matter-code-text" class="code-text">1005-402-9318</span>
+            <button type="button" class="btn btn-outline btn-sm" onclick="copyMatterCode()" id="copy-btn">
+              📋 Copy
+            </button>
+          </div>
+          <div class="matter-specs">
+            <span>Passcode: <strong id="matter-passcode">48022044</strong></span>
+            <span>Discriminator: <strong id="matter-disc">1096</strong></span>
+            <span>Port: <strong>5540 UDP</strong></span>
+          </div>
+          <div class="matter-ecosystems">
+            <span>Scan with Matter Controller:</span>
+            <span class="badge">Eero Pro 6E</span>
+            <span class="badge">Apple Home</span>
+            <span class="badge">Alexa</span>
+            <span class="badge">Google Home</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-4">
+        <div class="metric-card">
+          <div class="metric-label">Zigbee Radio</div>
+          <div class="metric-value" id="zigbee-status-val">Channel 15</div>
+          <div class="metric-sub">Silicon Labs EM3581 • Port 8888</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Bluetooth Radio</div>
+          <div class="metric-value" id="ble-status-val">Online</div>
+          <div class="metric-sub">Qualcomm CSR8811 • /dev/ttyMSM2</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Memory</div>
+          <div class="metric-value" id="mem-status-val">—</div>
+          <div class="metric-sub">512 MB DDR3 • Qualcomm IPQ4019</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Storage</div>
+          <div class="metric-value" id="storage-status-val">—</div>
+          <div class="metric-sub">4GB Persistent eMMC (/data)</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: DEVICES -->
+    <div id="tab-devices" class="tab-panel">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline active" onclick="filterDevices('all', this)">All (<span id="filter-all-count">0</span>)</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="filterDevices('zigbee', this)">Zigbee (<span id="filter-z-count">0</span>)</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="filterDevices('ble', this)">Bluetooth (<span id="filter-b-count">0</span>)</button>
+        </div>
+        <button type="button" class="btn btn-primary" onclick="openPairModal()">
+          + Pair Device
+        </button>
+      </div>
+
+      <div id="pairing-banner" class="pairing-banner">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="dot" style="background:var(--primary); width:10px; height:10px;"></span>
+          <span style="font-weight:700;">Zigbee Pairing Open:</span>
+          <span id="pairing-timer">120s remaining</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-danger" onclick="stopPairing()">Stop Pairing</button>
+      </div>
+
+      <div id="devices-container" class="devices-grid"></div>
+    </div>
+
+    <!-- TAB 3: AUTOMATIONS -->
+    <div id="tab-automations" class="tab-panel">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <div style="font-weight:700; font-size:1rem;">Local Automation Rules</div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openAddRuleModal()">+ Add Rule</button>
+      </div>
+      <div id="automations-container" style="display:flex; flex-direction:column; gap:0.75rem;"></div>
+    </div>
+
+    <!-- TAB 4: SERVICES & CLOUD PLATFORMS -->
+    <div id="tab-services" class="tab-panel">
+      <!-- Sinric Pro Cloud Bridge Card -->
+      <div class="card">
+        <div class="card-header">
           <div class="card-title">
-            <span>☁️ Sinric Pro Cloud</span>
-            <span id="ov-sinric-badge" class="badge badge-offline">Unknown</span>
+            <span>🌐 Sinric Pro Cloud Bridge</span>
+            <span id="sinric-status-badge" class="badge badge-online">Checking…</span>
           </div>
-          <div class="stat-row">
-            <span class="stat-label">Cloud Target</span>
-            <span class="stat-value">wss://ws.sinric.pro</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Voice Assistants</span>
-            <span class="stat-value" style="color:var(--success);">Alexa &amp; Google Home</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Virtual Devices</span>
-            <span class="stat-value pending" id="ov-sinric-devs">—</span>
-          </div>
-          <div class="actions">
-            <button class="btn btn-green" onclick="restartSinric()">Reconnect Cloud</button>
-            <button class="btn btn-outline" onclick="switchTab('tab-sinric')">Manage Devices</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">
-            <span>⚡ Zigbee 3.0 Coordinator</span>
-            <span id="ov-zigbee-badge" class="badge badge-offline">Unknown</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Coprocessor</span>
-            <span class="stat-value">Silicon Labs EM3581</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">EZSP Socket</span>
-            <span class="stat-value pending" id="ov-zha-path">—</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Radio EUI64</span>
-            <span class="stat-value pending" id="ov-eui64">—</span>
-          </div>
-          <div class="actions">
-            <button class="btn btn-green" onclick="permitJoin()">Pair Devices (180s)</button>
-            <button class="btn btn-outline" onclick="switchTab('tab-zigbee')">View Nodes</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">
-            <span>📡 Bluetooth LE &amp; SwitchBot</span>
-            <span id="ov-ble-badge" class="badge badge-offline">Unknown</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Bluetooth Radio</span>
-            <span class="stat-value">Qualcomm CSR8811 (HCI0)</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">UART Bus</span>
-            <span class="stat-value">/dev/ttyMSM2 (115200)</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Discovered BLE</span>
-            <span class="stat-value pending" id="ov-ble-count">—</span>
-          </div>
-          <div class="actions">
-            <button class="btn btn-green" onclick="scanBle()">🔍 Scan BLE Now</button>
-            <button class="btn btn-outline" onclick="switchTab('tab-ble')">Control Bots</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">
-            <span>🌐 System, Network &amp; 4GB eMMC</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">5GHz Wi-Fi (radio0)</span>
-            <span class="stat-value pending" id="ov-5g-ip">—</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Ethernet WAN</span>
-            <span class="stat-value pending" id="ov-eth-ip">—</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">System RAM / Uptime</span>
-            <span class="stat-value pending" id="ov-ram-uptime">—</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">4GB eMMC Storage (/data)</span>
-            <span class="stat-value pending" id="ov-emmc-storage">—</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">RootFS Overlay (/)</span>
-            <span class="stat-value pending" id="ov-rootfs-storage">—</span>
-          </div>
-          <div class="actions">
-            <button type="button" class="btn btn-outline" onclick="switchTab('tab-network')">Network Settings</button>
-            <button type="button" id="btn-mount-emmc" class="btn btn-outline" onclick="expandStorage()">💾 Mount /data</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">
-            <span>📡 Local Mosquitto &amp; HA Bridge</span>
-            <span id="ov-mqtt-badge" class="badge badge-offline">Unknown</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Local MQTT Broker</span>
-            <span class="stat-value">127.0.0.1:1883</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Home Assistant</span>
-            <span class="stat-value" style="color:var(--success);">Auto Discovery Enabled</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Discovery Prefix</span>
-            <span class="stat-value">homeassistant/#</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Event Stream</span>
-            <span class="stat-value">iot-hub/events</span>
-          </div>
-          <div class="actions">
-            <button class="btn btn-outline" onclick="switchTab('tab-logs')">View Event Stream</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">
-            <span>⚡ Local Automation Engine</span>
-            <span id="ov-auto-badge" class="badge badge-online">Active</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Execution Mode</span>
-            <span class="stat-value" style="color:var(--success);">In-Memory (&lt; 5 ms)</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Active Rules</span>
-            <span class="stat-value pending" id="ov-auto-active">—</span>
-          </div>
-          <div class="stat-row">
-            <span class="stat-label">Offline Resilience</span>
-            <span class="stat-value" style="color:var(--primary);">100% Zero-Cloud</span>
-          </div>
-          <div class="actions">
-            <button class="btn btn-primary" onclick="openAutomationModal()">➕ New Rule</button>
-            <button class="btn btn-outline" onclick="switchTab('tab-automations')">Manage Rules</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 2: BLUETOOTH & SWITCHBOT -->
-    <div id="tab-ble" class="tab-content">
-      <div class="card">
-        <div class="card-title">
-          <span>⭐ Paired BLE &amp; SwitchBot Devices</span>
-          <button class="btn btn-outline btn-sm" onclick="loadPairedBle()">🔄 Refresh</button>
-        </div>
-        <p style="font-size:0.86rem; color:var(--text-muted);">
-          Active Bluetooth devices managed by the hub (SwitchBot, Smart Bulbs, Tuya Plugs, Sensors) and bridged to Alexa / Google Home via Sinric Pro.
-        </p>
-
-        <div id="ble-paired-list" style="display:flex; flex-direction:column; gap:10px;">
-          <div class="state-msg state-loading"><span class="spinner"></span>Loading paired BLE devices…</div>
-        </div>
-
-        <div class="panel" style="margin-top:6px;">
-          <div style="font-size:0.88rem; font-weight:700; color:var(--text); margin-bottom:10px;">➕ Pair Bluetooth Device Manually</div>
-          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)) 120px; gap:10px; align-items:end;">
-            <div>
-              <label for="new-ble-mac">MAC Address</label>
-              <input id="new-ble-mac" type="text" placeholder="e.g. AA:BB:CC:DD:EE:FF" value="">
-            </div>
-            <div>
-              <label for="new-ble-name">Device Name</label>
-              <input id="new-ble-name" type="text" placeholder="e.g. Living Room Lamp" value="">
-            </div>
-            <div>
-              <label for="new-ble-type">Device Type &amp; Profile</label>
-              <select id="new-ble-type">
-                <option value="switch" data-profile="switchbot">🤖 SwitchBot Bot (Switch)</option>
-                <option value="curtain" data-profile="switchbot">🪟 SwitchBot Curtain</option>
-                <option value="meter" data-profile="sensor">🌡️ SwitchBot Meter (Sensor)</option>
-                <option value="light" data-profile="bulb_triones">💡 Smart Bulb (Triones / ELK-BLEDOM)</option>
-                <option value="light" data-profile="bulb_govee">💡 Smart Light (Govee BLE)</option>
-                <option value="plug" data-profile="tuya_ble">🔌 Smart Plug (Tuya BLE)</option>
-                <option value="switch" data-profile="generic">📱 Generic BLE Actuator</option>
-              </select>
-            </div>
-            <div>
-              <button type="button" class="btn btn-green" style="width:100%; height:38px;" onclick="pairManualBle()">Pair Device</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>📡 Discover Nearby BLE Peripherals</span>
-          <div class="actions">
-            <button id="btn-scan-ble" class="btn btn-green" onclick="scanBle()">🔍 Scan Nearby BLE Devices (4s)</button>
-            <button class="btn btn-outline" onclick="initBle()">Init CSR8811</button>
-          </div>
-        </div>
-        <p style="font-size:0.86rem; color:var(--text-muted);">
-          Scans the 2.4GHz spectrum for SwitchBot Bots, Curtains, Meters, and standard Bluetooth beacons.
-        </p>
-
-        <div id="ble-scan-progress" style="display:none;">
-          <div style="display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:4px;">
-            <span style="color:var(--primary); font-weight:700;">Scanning frequencies…</span>
-            <span style="color:var(--text-muted);">please wait</span>
-          </div>
-          <div class="progress-bar indeterminate"><div class="progress-fill"></div></div>
-        </div>
-
-        <div id="ble-devices-list" style="display:flex; flex-direction:column; gap:10px;">
-          <div class="state-msg">Scan to discover nearby BLE peripherals.</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 3: ZIGBEE NETWORK -->
-    <div id="tab-zigbee" class="tab-content">
-      <div class="card">
-        <div class="card-title">
-          <span>⚡ Silicon Labs EM3581 Zigbee 3.0 Coordinator</span>
-          <div class="actions">
-            <button id="btn-permit" class="btn btn-green" onclick="permitJoin()">Pair Devices (180s)</button>
-            <button class="btn btn-outline" onclick="restartZigbee()">Restart Bridge</button>
-          </div>
-        </div>
-
-        <div id="permit-progress" style="display:none;" class="panel">
-          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.78rem; margin-bottom:4px;">
-            <span style="color:var(--success); font-weight:700;">Pairing window open (Permit Join)</span>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span id="permit-timer" style="color:var(--text-muted); font-family:monospace;">180s remaining</span>
-              <button class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.7rem;" onclick="stopPermitJoin()">Cancel</button>
-            </div>
-          </div>
-          <div class="progress-bar"><div id="permit-fill" class="progress-fill" style="width:100%; background:var(--success);"></div></div>
-        </div>
-
-        <div id="discovered-panel" class="panel" style="display:none; background:rgba(59,130,246,0.1); border:1px solid var(--primary);">
-          <div style="font-weight:700; color:var(--primary); font-size:0.85rem; margin-bottom:6px;">✨ Newly Discovered Zigbee Device</div>
-          <div id="discovered-list"></div>
-        </div>
-
-        <div class="panel" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:rgba(16,185,129,0.08); border:1px solid rgba(16,185,129,0.3); border-radius:8px;">
-          <div>
-            <div style="font-weight:700; color:var(--success); font-size:0.95rem; display:flex; align-items:center; gap:8px;">
-              <span>🌐 Zigbee2MQTT Management Dashboard</span>
-              <span class="badge badge-online">Port 8080 Active</span>
-            </div>
-            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:3px;">
-              Manage paired device names, OTA firmware updates, cluster binding, network maps, and advanced settings.
-            </div>
-          </div>
-          <a id="btn-z2m-link" href="http://192.168.1.229:8080" target="_blank" class="btn btn-green btn-sm" style="text-decoration:none; display:inline-flex; align-items:center; gap:6px;">
-            <span>🚀 Open Zigbee2MQTT UI</span>
-          </a>
-        </div>
-
-        <div class="panel" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
-          <div>
-            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">TCP Socket Stream (Home Assistant / Zigbee2MQTT / ZHA)</div>
-            <div id="zigbee-socket-uri" style="font-family:monospace; font-size:0.95rem; color:var(--primary); margin-top:4px; word-break:break-all;">—</div>
-          </div>
-          <button class="btn btn-outline btn-sm" onclick="copySocketUri()">📋 Copy URI</button>
-        </div>
-
-        <h3 style="font-size:0.82rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Connected Network Nodes &amp; Sensors</h3>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>IEEE 64-bit Address</th>
-                <th>Device Description</th>
-                <th>Link Quality (LQI)</th>
-                <th>Battery</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody id="zigbee-nodes-table">
-              <tr class="zigbee-loading">
-                <td colspan="5">
-                  <div class="state-msg state-loading" style="border:none; background:transparent; padding:10px 0;"><span class="spinner"></span>Loading Zigbee nodes…</div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB: LOCAL AUTOMATIONS -->
-    <div id="tab-automations" role="tabpanel" class="tab-content">
-      <div class="card">
-        <div class="card-title">
-          <span>⚡ Native Local Automation Engine</span>
-          <div class="actions">
-            <button type="button" class="btn btn-outline btn-sm" onclick="loadAutomations()">🔄 Refresh</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="openAutomationModal()">➕ Create Automation</button>
-          </div>
-        </div>
-        <p style="font-size:0.86rem; color:var(--text-muted); margin:0;">
-          Execute sub-millisecond, cross-protocol event automations locally on the Linksys Velop router.
-          Rules are persisted to 4GB eMMC (<code style="color:var(--primary); font-size:0.8rem;">/data/iot-hub/data/automations.json</code>) and run 100% offline with zero cloud dependency.
-        </p>
-
-        <!-- Stats row for Automations -->
-        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; margin-top:8px;">
-          <div class="panel" style="padding:12px;">
-            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Active Rules</div>
-            <div id="stat-auto-active" style="font-size:1.4rem; font-weight:800; color:var(--success); margin-top:4px;">0</div>
-          </div>
-          <div class="panel" style="padding:12px;">
-            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Total Rules</div>
-            <div id="stat-auto-total" style="font-size:1.4rem; font-weight:800; color:var(--primary); margin-top:4px;">0</div>
-          </div>
-          <div class="panel" style="padding:12px;">
-            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; font-weight:700;">Engine Latency</div>
-            <div style="font-size:1.4rem; font-weight:800; color:var(--text); margin-top:4px;">&lt; 5 ms</div>
-          </div>
-        </div>
-
-        <!-- Rules List Container -->
-        <div id="automations-list" style="display:flex; flex-direction:column; gap:12px; margin-top:10px;">
-          <div class="state-msg state-loading"><span class="spinner"></span>Loading local automation rules…</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 4: SINRIC PRO CLOUD -->
-    <div id="tab-sinric" class="tab-content">
-      <div class="card">
-        <div class="card-title">
-          <span>☁️ Sinric Pro Cloud &amp; Device Manager</span>
-          <div class="actions">
-            <button class="btn btn-primary btn-sm" onclick="openAddDeviceModal()">➕ Add Device</button>
-            <button class="btn btn-outline btn-sm" onclick="openCredsModal()">🔑 Credentials</button>
-            <button class="btn btn-outline btn-sm" onclick="loadDevices()">🔄 Refresh</button>
-            <button class="btn btn-green btn-sm" onclick="restartSinric()">Restart Bridge</button>
-          </div>
-        </div>
-        <p style="font-size:0.86rem; color:var(--text-muted);">
-          Bridges local Zigbee and SwitchBot BLE devices to your Sinric Pro cloud account for voice control via Amazon Alexa and Google Home.
-        </p>
-
-        <!-- Cloud Account Summary Panel -->
-        <div class="panel" style="display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
-          <div>
-            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Sinric Pro Account Credentials</div>
-            <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
-              <span id="display-app-key" style="font-family:monospace; font-size:0.88rem; color:var(--text);">Loading credentials…</span>
-              <span id="sinric-status-badge" class="badge badge-online">CONNECTED</span>
-            </div>
-          </div>
-          <button class="btn btn-outline btn-sm" onclick="openCredsModal()">Edit App Key / Secret</button>
-        </div>
-
-        <!-- Devices Heading -->
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-          <h3 style="font-size:0.82rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Configured Devices (/etc/sinric_devices.json)</h3>
-          <span id="sinric-dev-count" class="badge badge-primary">0 Devices</span>
-        </div>
-
-        <!-- Devices List -->
-        <div id="sinric-devices-list" style="display:flex; flex-direction:column; gap:10px;">
-          <div class="state-msg state-loading"><span class="spinner"></span>Loading configured devices…</div>
-        </div>
-
-        <!-- Advanced Collapsible Raw JSON -->
-        <details style="margin-top:14px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px;">
-          <summary style="cursor:pointer; font-size:0.82rem; font-weight:700; color:var(--text-muted); user-select:none;">
-            🛠️ Advanced: Raw JSON Configuration (/etc/sinric_config.json)
-          </summary>
-          <div style="margin-top:10px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
-              <span style="font-size:0.75rem; color:var(--text-muted);">Directly edit full configuration file</span>
-              <div class="actions">
-                <button class="btn btn-outline btn-sm" onclick="loadConfig()">Reload</button>
-                <button class="btn btn-green btn-sm" onclick="saveConfig()">Save &amp; Apply</button>
-              </div>
-            </div>
-            <textarea id="cfg-editor" rows="8"></textarea>
-          </div>
-        </details>
-      </div>
-    </div>
-
-    <!-- TAB 5: WI-FI & NETWORK -->
-    <div id="tab-network" class="tab-content">
-      <div class="card">
-        <div class="card-title">
-          <span>🌐 Wi-Fi &amp; Dual Uplink Network Configuration</span>
-          <button class="btn btn-green" onclick="scanWifi()">🔍 Scan Wi-Fi Networks</button>
-        </div>
-        <p style="font-size:0.86rem; color:var(--text-muted);">
-          The 5GHz radio (<code>radio0</code>) is configured in Client (STA) mode to provide seamless wireless internet backhaul to the IoT hub.
-        </p>
-
-        <div class="grid">
-          <div class="panel">
-            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">5GHz Client Uplink (radio0)</div>
-            <div id="net-5g-ssid" style="font-size:1.05rem; font-weight:700; color:var(--primary); margin-top:6px;">SSID: —</div>
-            <div id="net-5g-addr" style="font-size:0.85rem; color:var(--text-muted); font-family:monospace; margin-top:4px;">IP: —</div>
-          </div>
-          <div class="panel">
-            <div style="font-size:0.75rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Ethernet Uplink / Fallback</div>
-            <div id="net-eth-status" style="font-size:1.05rem; font-weight:700; color:var(--success); margin-top:6px;">Wired Uplink</div>
-            <div id="net-eth-addr" style="font-size:0.85rem; color:var(--text-muted); font-family:monospace; margin-top:4px;">IP: —</div>
-          </div>
-        </div>
-
-        <h3 style="font-size:0.82rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">Nearby Wireless Access Points</h3>
-        <div id="wifi-ap-list" style="display:flex; flex-direction:column; gap:8px;">
-          <div class="state-msg">Scan to find nearby Wi-Fi networks.</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 6: DEVICE ACTIVITY & EVENTS -->
-    <div id="tab-logs" class="tab-content">
-      <div class="card">
-        <div class="card-title">
-          <span>📜 Device Activity &amp; Event Stream</span>
-          <div class="actions">
-            <button class="btn btn-outline btn-sm" onclick="loadEvents()">🔄 Refresh</button>
-            <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="clearEvents()">🗑️ Clear Log</button>
-          </div>
-        </div>
-        <p style="font-size:0.86rem; color:var(--text-muted); margin:0;">
-          Live real-time feed of Zigbee button clicks, BLE sensor telemetry, actuator commands, and Sinric Pro voice events.
-        </p>
-
-        <!-- Filter Bar & Live Indicator -->
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; background:var(--surface-raised); padding:8px 14px; border-radius:var(--radius); border:1px solid var(--border);">
-          <div style="display:flex; gap:6px; flex-wrap:wrap;" id="event-filter-btns">
-            <button class="btn btn-sm btn-primary" id="btn-flt-all" onclick="setEventFilter('all')">All Events</button>
-            <button class="btn btn-sm btn-outline" id="btn-flt-zigbee" onclick="setEventFilter('zigbee')">⚡ Zigbee</button>
-            <button class="btn btn-sm btn-outline" id="btn-flt-ble" onclick="setEventFilter('ble')">📱 Bluetooth</button>
-            <button class="btn btn-sm btn-outline" id="btn-flt-cloud" onclick="setEventFilter('cloud')">☁️ Cloud</button>
-          </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span class="badge badge-online" style="font-size:0.68rem;">🟢 Live Stream</span>
-            <span id="event-count-badge" class="badge badge-primary" style="font-size:0.68rem;">0 events</span>
-          </div>
-        </div>
-
-        <!-- Live Event Stream Feed -->
-        <div id="events-container" style="display:flex; flex-direction:column; gap:8px; min-height:160px;">
-          <div class="state-msg">Loading device events…</div>
-        </div>
-
-        <!-- Subsystem Daemon Controls (Advanced) -->
-        <details style="margin-top:12px; background:var(--surface-raised); border-radius:var(--radius); padding:12px 16px; border:1px solid var(--border);">
-          <summary style="cursor:pointer; font-size:0.8rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.04em;">
-            🛠️ Subsystem Daemon Management &amp; Diagnostics
-          </summary>
-          <div style="margin-top:12px; display:flex; flex-direction:column; gap:12px;">
-            <div class="actions">
-              <button class="btn btn-outline btn-sm" onclick="restartZigbee()">Restart ezsp_spi_bridge</button>
-              <button class="btn btn-outline btn-sm" onclick="restartSinric()">Restart sinric_hub</button>
-              <button class="btn btn-outline btn-sm" onclick="initBle()">Restart Bluetooth Radio</button>
-              <button class="btn btn-outline btn-sm" onclick="triggerWebRestart()">Restart uhttpd Web Server</button>
-            </div>
-            <details style="margin-top:6px;">
-              <summary style="cursor:pointer; font-size:0.75rem; color:var(--text-muted);">View Raw OpenWrt Syslog (logread)</summary>
-              <pre id="console-log" style="margin-top:8px; max-height:200px; font-size:0.75rem;">Connecting to Linksys WHW03 IoT Hub…</pre>
-              <div class="actions" style="margin-top:6px;">
-                <button class="btn btn-outline btn-sm" onclick="loadLogs()">Fetch Syslog</button>
-                <button class="btn btn-outline btn-sm" onclick="clearLog()">Clear Syslog View</button>
-              </div>
-            </details>
-          </div>
-        </details>
-      </div>
-
-      <!-- Configuration Snapshots & Restore -->
-      <div class="card" style="margin-top:16px;">
-        <div class="card-title">
-          <span>💾 Automated Configuration Snapshots &amp; Restore</span>
-          <div class="actions">
-            <button class="btn btn-outline btn-sm" onclick="loadBackups()">🔄 Refresh</button>
-            <button class="btn btn-green btn-sm" onclick="createSnapshot()">💾 Create Snapshot Now</button>
-          </div>
-        </div>
-        <p style="font-size:0.86rem; color:var(--text-muted); margin:0;">
-          Automated snapshots stored on persistent 4GB eMMC (<code style="color:var(--primary); font-size:0.8rem;">/data/backup/</code>). Daily schedule runs at 03:00 AM with rolling 14-day retention.
-        </p>
-        <div style="overflow-x:auto; margin-top:10px;">
-          <table class="table" style="width:100%; font-size:0.84rem;">
-            <thead>
-              <tr style="text-align:left; border-bottom:1px solid var(--border);">
-                <th style="padding:6px 8px;">Date / Time</th>
-                <th style="padding:6px 8px;">Snapshot Archive</th>
-                <th style="padding:6px 8px;">Size</th>
-                <th style="padding:6px 8px; text-align:right;">Action</th>
-              </tr>
-            </thead>
-            <tbody id="backups-table-body">
-              <tr>
-                <td colspan="4" style="text-align:center; padding:12px; color:var(--text-muted);">Loading snapshots…</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-  </main>
-
-  <div id="toast">Action dispatched</div>
-
-  <!-- Device Modal (Add / Edit) -->
-  <div id="device-modal" class="modal-overlay">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3 id="modal-dev-title" class="modal-title">➕ Add Device</h3>
-        <button type="button" class="close-btn" onclick="closeModal('device-modal')">&times;</button>
-      </div>
-      <input type="hidden" id="modal-dev-orig-id" value="">
-      <div>
-        <label for="modal-dev-name">Device Friendly Name</label>
-        <input type="text" id="modal-dev-name" placeholder="e.g. Living Room Bot, Front Doorbell">
-      </div>
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
-        <div>
-          <label for="modal-dev-proto">Protocol</label>
-          <select id="modal-dev-proto" onchange="onProtoChange()">
-            <option value="zigbee">⚡ Zigbee 3.0</option>
-            <option value="ble">📱 Bluetooth LE</option>
-          </select>
-        </div>
-        <div>
-          <label for="modal-dev-type">Device Type</label>
-          <select id="modal-dev-type">
-            <option value="button">Button / Doorbell</option>
-            <option value="motion">Motion Sensor</option>
-            <option value="switch">Switch / Relay</option>
-            <option value="light">Light Bulb / Dimmer</option>
-          </select>
-        </div>
-      </div>
-      <div>
-        <label id="modal-addr-label" for="modal-dev-addr">Hardware Address (IEEE 64-bit Address)</label>
-        <input type="text" id="modal-dev-addr" placeholder="e.g. 00:12:4b:00:23:45:67:89">
-      </div>
-      <div>
-        <label for="modal-dev-sinric">Sinric Pro Device ID</label>
-        <input type="text" id="modal-dev-sinric" placeholder="e.g. 64a8b1c2d3e4f506... (from portal.sinric.pro)">
-        <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
-          Find or create this device at <a href="https://portal.sinric.pro" target="_blank" style="color:var(--primary); text-decoration:none;">portal.sinric.pro</a>.
-        </div>
-      </div>
-      <div class="actions" style="justify-content:flex-end; margin-top:8px;">
-        <button type="button" class="btn btn-outline" onclick="closeModal('device-modal')">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="saveDeviceFromModal()">Save Device</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Credentials Modal -->
-  <div id="creds-modal" class="modal-overlay">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3 class="modal-title">🔑 Sinric Pro Cloud Credentials</h3>
-        <button type="button" class="close-btn" onclick="closeModal('creds-modal')">&times;</button>
-      </div>
-      <p style="font-size:0.84rem; color:var(--text-muted);">
-        Enter your App Key and App Secret from your <a href="https://portal.sinric.pro" target="_blank" style="color:var(--primary);">Sinric Pro Portal</a> account settings.
-      </p>
-      <div>
-        <label for="modal-app-key">App Key</label>
-        <input type="text" id="modal-app-key" placeholder="e.g. 12345678-1234-1234-1234-123456789abc">
-      </div>
-      <div>
-        <label for="modal-app-secret">App Secret</label>
-        <input type="password" id="modal-app-secret" placeholder="••••••••••••••••••••••••••••••••">
-        <div style="margin-top:4px;">
-          <label for="modal-show-secret" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:0.75rem; text-transform:none;">
-            <input type="checkbox" id="modal-show-secret" style="width:auto;" onchange="document.getElementById('modal-app-secret').type = this.checked ? 'text' : 'password'"> Show Secret
+          <label class="switch" aria-label="Toggle Sinric Pro Bridge">
+            <input type="checkbox" id="sinric-enable-toggle" checked onchange="saveServicesConfig()">
+            <span class="slider"></span>
           </label>
         </div>
+        <p style="font-size:0.8rem; color:var(--text-muted);">
+          Direct cloud gateway for Alexa and Google Home control without public IP, firewall port-forwarding, or DDNS.
+        </p>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:1rem;">
+          <div class="form-group">
+            <label class="form-label" for="sinric-app-key">App Key</label>
+            <input type="text" id="sinric-app-key" class="form-input" placeholder="e.g. b80360ee-dc5b-46de-bd69-b40ece5afc48">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="sinric-app-secret">App Secret</label>
+            <input type="password" id="sinric-app-secret" class="form-input" placeholder="••••••••••••••••••••••••••••••••">
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:0.5rem;">
+          <span style="font-size:0.75rem; color:var(--text-subtle);">
+            Daemon: <code>/etc/init.d/sinric-bridge</code> • Config: <code>/etc/sinric_config.json</code>
+          </span>
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveServicesConfig()">
+            💾 Save &amp; Restart Sinric
+          </button>
+        </div>
       </div>
-      <div class="actions" style="justify-content:flex-end; margin-top:8px;">
-        <button type="button" class="btn btn-outline" onclick="closeModal('creds-modal')">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="saveCredentialsFromModal()">Save Credentials</button>
+
+      <!-- Home Assistant Auto-Discovery Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <span>🏠 Home Assistant Auto-Discovery</span>
+            <span class="badge badge-accent">MQTT (Port 1883)</span>
+          </div>
+          <label class="switch" aria-label="Toggle Home Assistant Auto-Discovery">
+            <input type="checkbox" id="ha-discovery-toggle" checked onchange="saveServicesConfig()">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <p style="font-size:0.8rem; color:var(--text-muted);">
+          Publishes MQTT auto-discovery manifests (<code>homeassistant/switch/#</code>). Any Home Assistant instance on LAN auto-detects and controls paired devices.
+        </p>
+        <div style="font-size:0.75rem; color:var(--text-subtle);">
+          Broker: <code>127.0.0.1:1883</code> • Discovery Prefix: <code>homeassistant</code>
+        </div>
+      </div>
+
+      <!-- Supported IoT Platforms Matrix -->
+      <div class="card">
+        <div class="card-title">Supported IoT Ecosystems</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:1rem; margin-top:0.5rem;">
+          <div class="metric-card">
+            <div style="font-weight:700; color:var(--accent); font-size:0.85rem;">Matter Fabric</div>
+            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
+              Eero Pro 6E, Apple Home, Alexa, Google Home via local Matter bridge (UDP 5540). Zero cloud required.
+            </div>
+            <div style="margin-top:6px;"><span class="badge badge-online">● Native &amp; Active</span></div>
+          </div>
+          <div class="metric-card">
+            <div style="font-weight:700; color:var(--primary); font-size:0.85rem;">Sinric Pro</div>
+            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
+              Turnkey Alexa Skill &amp; Google Home Action via secure WebSocket cloud tunneling.
+            </div>
+            <div style="margin-top:6px;"><span class="badge badge-online">● Active</span></div>
+          </div>
+          <div class="metric-card">
+            <div style="font-weight:700; color:#38bdf8; font-size:0.85rem;">Home Assistant</div>
+            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
+              LAN MQTT discovery for native Home Assistant dashboarding and automation.
+            </div>
+            <div style="margin-top:6px;"><span class="badge badge-accent">● Ready</span></div>
+          </div>
+          <div class="metric-card">
+            <div style="font-weight:700; color:#e2e8f0; font-size:0.85rem;">Apple HomeKit / HAP</div>
+            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
+              Direct HomeKit accessory pairing via Matter or Homebridge-MQTT.
+            </div>
+            <div style="margin-top:6px;"><span class="badge">● Available</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: SETTINGS & NETWORK -->
+    <div id="tab-settings" class="tab-panel">
+      <!-- Network Configuration Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">🌐 Network &amp; Uplink Configuration</div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="fetchNetwork()">🔄 Refresh IP</button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:1rem;">
+          <div class="form-group">
+            <label class="form-label" for="net-interface-sel">Target Interface</label>
+            <select id="net-interface-sel" class="form-select" onchange="onNetworkInterfaceChange()">
+              <option value="wwan">5GHz Wi-Fi Uplink (wwan - phy0-sta0 / phy2-sta0)</option>
+              <option value="lan">Local Network (lan - Default 192.168.0.1)</option>
+              <option value="wan">Ethernet WAN (wan - RJ45)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="net-proto-sel">IP Assignment Mode</label>
+            <select id="net-proto-sel" class="form-select" onchange="onNetworkProtoChange()">
+              <option value="dhcp">DHCP (Automatic IP from Router)</option>
+              <option value="static">Static IP (Fixed IP Address)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="static-ip-fields" style="display:none; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; margin-top:0.5rem;">
+          <div class="form-group">
+            <label class="form-label" for="net-ip-input">IP Address</label>
+            <input type="text" id="net-ip-input" class="form-input" placeholder="e.g. 192.168.0.1">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="net-mask-input">Subnet Mask</label>
+            <input type="text" id="net-mask-input" class="form-input" placeholder="255.255.255.0">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="net-gw-input">Gateway</label>
+            <input type="text" id="net-gw-input" class="form-input" placeholder="e.g. 192.168.1.1">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="net-dns-input">DNS Servers</label>
+            <input type="text" id="net-dns-input" class="form-input" placeholder="192.168.1.1 8.8.8.8">
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:0.5rem;">
+          <span id="current-net-summary" style="font-size:0.8rem; color:var(--text-muted);">
+            Current: 192.168.0.1 (STATIC) on lan
+          </span>
+          <button type="button" class="btn btn-primary btn-sm" onclick="applyNetworkSettings()">
+            💾 Apply Network Configuration
+          </button>
+        </div>
+      </div>
+
+      <!-- Wi-Fi Scanner & Joiner Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">📡 5GHz Wi-Fi Uplink Network</div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="scanWifi()">🔍 Scan 5GHz</button>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:0.75rem; color:var(--text-muted); background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px; border-left:3px solid var(--accent);">
+          <span style="font-size:1.1rem;">🛡️</span>
+          <span><strong>RF Coexistence Active:</strong> 2.4GHz Wi-Fi radio is disabled by default to eliminate RF collisions and maximize Zigbee 3.0 &amp; BLE 5.0 stability. Uplink is strictly routed via Dual 5GHz radios.</span>
+        </div>
+
+        <p style="font-size:0.8rem; color:var(--text-muted);">
+          Current Wi-Fi: <strong id="current-wifi-ssid">—</strong> (<span id="current-wifi-sig">—</span>)
+        </p>
+
+        <div id="wifi-scan-list" style="display:none; flex-direction:column; gap:0.5rem; max-height:220px; overflow-y:auto; margin-top:0.5rem;"></div>
+
+        <div id="wifi-connect-box" style="display:none; flex-direction:column; gap:0.75rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+          <input type="hidden" id="wifi-join-channel">
+          <input type="hidden" id="wifi-join-radio">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="wifi-join-band-badge" class="badge">5GHz</span>
+            <span id="wifi-join-desc" style="font-size:0.8rem; color:var(--text-muted);">Select network</span>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1rem;">
+            <div class="form-group">
+              <label class="form-label" for="wifi-join-ssid">Network SSID</label>
+              <input type="text" id="wifi-join-ssid" class="form-input" placeholder="SSID">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="wifi-join-key">Wi-Fi Password (WPA2/WPA3)</label>
+              <input type="password" id="wifi-join-key" class="form-input" placeholder="Leave empty if open">
+            </div>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="hideWifiConnect()">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="submitWifiConnect()">Connect &amp; Reload Wi-Fi</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hub Maintenance & Service Controls Card -->
+      <div class="card">
+        <div class="card-title">⚙️ Hub Services &amp; Maintenance</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:0.5rem;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="restartService('zigbee')">Restart Zigbee Bridge</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="restartService('matter')">Restart Matter Bridge</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="restartService('ble')">Restart Bluetooth</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="restartService('sinric')">Restart Sinric Pro</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="restartService('mqtt')">Restart Mosquitto MQTT</button>
+          <button type="button" class="btn btn-danger btn-sm" style="margin-left:auto;" onclick="rebootHub()">⚠️ Reboot Hub</button>
+        </div>
+      </div>
+
+      <!-- System Activity Logs Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">📜 System Activity Log</div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="fetchLogs()">Refresh Logs</button>
+        </div>
+        <div id="terminal-logs" class="terminal-box">Loading activity logs…</div>
       </div>
     </div>
   </div>
 
-  <!-- Automation Rule Builder Modal -->
-  <div id="automation-modal" class="modal-overlay">
-    <div class="modal-card" style="max-width: 600px;">
-      <div class="modal-header">
-        <h3 id="modal-auto-title" class="modal-title">⚡ Create Local Automation</h3>
-        <button type="button" class="close-btn" onclick="closeModal('automation-modal')">&times;</button>
+  <!-- MODAL: Pair Device -->
+  <div id="pair-modal" class="modal-overlay">
+    <div class="modal-content">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="font-size:1.1rem; font-weight:700;">Pair New Device</h3>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('pair-modal')">✕</button>
       </div>
-      <input type="hidden" id="modal-auto-id" value="">
-
-      <div>
-        <label for="modal-auto-name">Automation Rule Name</label>
-        <input type="text" id="modal-auto-name" placeholder="e.g. Doorbell clicks Bot, Motion turns on Lamp">
+      <div style="display:flex; flex-direction:column; gap:1rem;">
+        <button type="button" class="card" style="padding:1rem; cursor:pointer; text-align:left; width:100%;" onclick="startZigbeePairing()">
+          <div style="font-weight:700; color:var(--primary); font-size:0.95rem;">⚡ Zigbee 3.0 Device</div>
+          <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
+            Enables 120-second permit join. Put your Zigbee sensor, switch, or bulb into pairing mode (hold reset 5s).
+          </div>
+        </button>
+        <button type="button" class="card" style="padding:1rem; cursor:pointer; text-align:left; width:100%;" onclick="startBleDiscovery()">
+          <div style="font-weight:700; color:var(--accent); font-size:0.95rem;">📱 Bluetooth LE Scan</div>
+          <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
+            Scans for nearby BLE beacons, SwitchBot, thermometers, and smart actuators.
+          </div>
+        </button>
       </div>
+      <div id="ble-scan-results" style="display:none; flex-direction:column; gap:0.5rem; max-height:180px; overflow-y:auto;"></div>
+    </div>
+  </div>
 
-      <div style="display:flex; align-items:center; gap:8px;">
-        <label for="modal-auto-enabled" style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; text-transform:none; font-size:0.85rem; color:var(--text); margin:0;">
-          <input type="checkbox" id="modal-auto-enabled" style="width:auto;" checked> Enable rule immediately
-        </label>
+  <!-- MODAL: Rename Device -->
+  <div id="rename-modal" class="modal-overlay">
+    <div class="modal-content">
+      <h3 style="font-size:1.1rem; font-weight:700;">Rename Device</h3>
+      <input type="hidden" id="rename-device-id">
+      <div class="form-group">
+        <label class="form-label" for="rename-device-input">New Friendly Name</label>
+        <input type="text" id="rename-device-input" class="form-input" placeholder="e.g. Kitchen Light">
       </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('rename-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="submitRename()">Save</button>
+      </div>
+    </div>
+  </div>
 
-      <!-- Trigger Definition -->
-      <fieldset style="border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:10px;">
-        <legend style="font-size:0.78rem; font-weight:700; color:var(--primary); padding:0 6px; text-transform:uppercase;">1. Trigger Event (When this happens)</legend>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-          <div>
-            <label for="modal-auto-trig-proto">Protocol</label>
-            <select id="modal-auto-trig-proto">
-              <option value="zigbee">⚡ Zigbee</option>
-              <option value="ble">📱 SwitchBot / BLE</option>
-              <option value="mqtt">📡 Local MQTT</option>
-            </select>
-          </div>
-          <div>
-            <label for="modal-auto-trig-dev">Device ID / Name</label>
-            <input type="text" id="modal-auto-trig-dev" placeholder="Device MAC, Name, or * for any">
-          </div>
-        </div>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-          <div>
-            <label for="modal-auto-trig-prop">Property / Event</label>
-            <input type="text" id="modal-auto-trig-prop" placeholder="action, motion, click, state">
-          </div>
-          <div>
-            <label for="modal-auto-trig-val">Expected Value</label>
-            <input type="text" id="modal-auto-trig-val" placeholder="single, true, press (or blank for any)">
-          </div>
-        </div>
-      </fieldset>
-
-      <!-- Optional Condition Definition -->
-      <fieldset style="border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:10px;">
-        <legend style="font-size:0.78rem; font-weight:700; color:var(--warning); padding:0 6px; text-transform:uppercase;">2. Condition Filter (Only if)</legend>
-        <div style="display:grid; grid-template-columns: 1fr 80px 1fr; gap:10px;">
-          <div>
-            <label for="modal-auto-cond-prop">Property</label>
-            <input type="text" id="modal-auto-cond-prop" placeholder="e.g. light, contact (optional)">
-          </div>
-          <div>
-            <label for="modal-auto-cond-op">Op</label>
-            <select id="modal-auto-cond-op">
-              <option value="==">==</option>
-              <option value="!=">!=</option>
-              <option value=">">&gt;</option>
-              <option value="<">&lt;</option>
-            </select>
-          </div>
-          <div>
-            <label for="modal-auto-cond-val">Value</label>
-            <input type="text" id="modal-auto-cond-val" placeholder="e.g. dark, bright, 1">
-          </div>
-        </div>
-      </fieldset>
-
-      <!-- Action Definition -->
-      <fieldset style="border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; display:flex; flex-direction:column; gap:10px;">
-        <legend style="font-size:0.78rem; font-weight:700; color:var(--success); padding:0 6px; text-transform:uppercase;">3. Target Action (Do this)</legend>
-        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-          <div>
-            <label for="modal-auto-act-type">Action Type</label>
-            <select id="modal-auto-act-type">
-              <option value="ble_bot">🤖 SwitchBot Bot (Press / On / Off)</option>
-              <option value="ble_bulb">💡 BLE Smart Light (On / Off / Color)</option>
-              <option value="ble_plug">🔌 Tuya BLE Plug (On / Off)</option>
-              <option value="zigbee_set">⚡ Zigbee Device (Set State)</option>
-              <option value="doorbell_chime">🔔 Alexa Doorbell Chime</option>
-              <option value="mqtt_publish">📡 MQTT Topic Publish</option>
-              <option value="led_flash">💡 Velop Router LED Flash</option>
-            </select>
-          </div>
-          <div>
-            <label for="modal-auto-act-target">Target Target / MAC / Topic</label>
-            <input type="text" id="modal-auto-act-target" placeholder="MAC (BLE), Name (Zigbee), Topic (MQTT)">
-          </div>
-        </div>
-        <div>
-          <label for="modal-auto-act-val">Action Value / Command</label>
-          <input type="text" id="modal-auto-act-val" placeholder="press, true, toggle, or payload JSON">
-        </div>
-      </fieldset>
-
-      <div class="actions" style="justify-content:flex-end; margin-top:8px;">
-        <button type="button" class="btn btn-outline" onclick="closeModal('automation-modal')">Cancel</button>
-        <button type="button" class="btn btn-primary" onclick="saveAutomationFromModal()">💾 Save Automation</button>
+  <!-- MODAL: Add Automation Rule -->
+  <div id="rule-modal" class="modal-overlay">
+    <div class="modal-content">
+      <h3 style="font-size:1.1rem; font-weight:700;">Add Local Automation</h3>
+      <div class="form-group">
+        <label class="form-label" for="rule-name-input">Rule Name</label>
+        <input type="text" id="rule-name-input" class="form-input" placeholder="e.g. Button toggles Desk Lamp">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rule-trigger-dev">Trigger Device</label>
+        <select id="rule-trigger-dev" class="form-select"></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rule-action-dev">Action Device</label>
+        <select id="rule-action-dev" class="form-select"></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rule-action-state">Action</label>
+        <select id="rule-action-state" class="form-select">
+          <option value="TOGGLE">Toggle State</option>
+          <option value="ON">Turn ON</option>
+          <option value="OFF">Turn OFF</option>
+        </select>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('rule-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="submitAddRule()">Create Rule</button>
       </div>
     </div>
   </div>
 
   <script>
-    const logEl = document.getElementById('console-log');
-    let statusLoaded = false;
+    let appState = {
+      devices: [],
+      automations: [],
+      filter: 'all',
+      pairingSeconds: 0,
+      pairingInterval: null
+    };
 
-    function log(msg) {
-      const time = new Date().toLocaleTimeString();
-      if (logEl) {
-        logEl.innerText = `[${time}] ${msg}\n` + logEl.innerText;
-      }
-      console.log(`[${time}] ${msg}`);
+    function switchTab(tabId, el) {
+      document.querySelectorAll('.tab-panel').forEach(p => { p.classList.remove('active'); });
+      document.querySelectorAll('.tab-btn').forEach(b => { b.classList.remove('active'); });
+      document.getElementById(tabId).classList.add('active');
+      el.classList.add('active');
+      if (tabId === 'tab-services') fetchServices();
+      if (tabId === 'tab-settings') { fetchNetwork(); fetchLogs(); }
     }
 
-    function clearLog() {
-      if (logEl) logEl.innerText = "";
-    }
-
-    function showToast(msg) {
-      const t = document.getElementById('toast');
-      t.innerText = msg;
-      t.className = 'show';
-      setTimeout(() => { t.className = ''; }, 3000);
-    }
-
-    function switchTab(tabId, btn) {
-      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
-      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-      const content = document.getElementById(tabId);
-      if (content) content.classList.add('active');
-      if (btn) {
-        btn.classList.add('active');
-      } else {
-        const fallback = document.querySelector(`.tab-btn[onclick*="'${tabId}'"]`);
-        if (fallback) fallback.classList.add('active');
-      }
-      if (tabId === 'tab-ble') loadPairedBle();
-      if (tabId === 'tab-zigbee') loadZigbeeDevices();
-      if (tabId === 'tab-automations') loadAutomations();
-      if (tabId === 'tab-sinric') { loadDevices(); loadCredentials(); }
-      if (tabId === 'tab-logs') loadEvents();
-    }
-
-    function setStat(id, value, animate = true) {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const text = value === undefined || value === null || value === '' ? '—' : String(value);
-      const previous = el.innerText;
-      el.innerText = text;
-      el.classList.remove('pending');
-      if (animate && previous !== text && previous !== '—' && previous !== '') {
-        el.classList.remove('value-updated');
-        void el.offsetWidth; // trigger reflow
-        el.classList.add('value-updated');
-        setTimeout(() => el.classList.remove('value-updated'), 600);
-      }
-    }
-
-    function renderEmpty(container, message, type = 'info') {
-      const cls = type === 'error' ? 'state-msg state-error' : 'state-msg';
-      container.innerHTML = `<div class="${cls}">${message}</div>`;
-    }
-
-    function renderLoading(container, message) {
-      container.innerHTML = `<div class="state-msg state-loading"><span class="spinner"></span>${message}</div>`;
-    }
-
-    // Status Polling
     async function fetchStatus() {
       try {
-        const res = await fetch('/cgi-bin/api.cgi');
-        const data = await res.json();
+        const [statusRes, matterRes, devRes, autoRes] = await Promise.all([
+          fetch('/cgi-bin/api.cgi?action=status').then(r => r.json()),
+          fetch('/cgi-bin/api.cgi?action=matter_info').then(r => r.json()),
+          fetch('/cgi-bin/api.cgi?action=devices').then(r => r.json()),
+          fetch('/cgi-bin/api.cgi?action=automations').then(r => r.json())
+        ]);
 
-        const sinricOnline = data.sinricpro && data.sinricpro.status === 'connected';
-        const zigbeeOnline = data.zigbee && data.zigbee.status === 'online';
-
-        document.getElementById('global-badge').innerText = 'System Ready';
-        document.getElementById('global-badge').className = 'badge badge-online';
-
-        document.getElementById('ov-sinric-badge').innerText = data.sinricpro.status || 'Unknown';
-        document.getElementById('ov-sinric-badge').className = sinricOnline ? 'badge badge-online' : 'badge badge-offline';
-
-        document.getElementById('ov-zigbee-badge').innerText = data.zigbee.status || 'Unknown';
-        document.getElementById('ov-zigbee-badge').className = zigbeeOnline ? 'badge badge-online' : 'badge badge-offline';
-
-        setStat('ov-zha-path', data.zigbee.zha_path);
-        setStat('ov-eui64', data.zigbee.eui64);
-        setStat('zigbee-socket-uri', data.zigbee.zha_path);
-
-        document.getElementById('ov-ble-badge').innerText = data.bluetooth.status || 'Unknown';
-        document.getElementById('ov-ble-badge').className = (data.bluetooth.status === 'ready' || data.bluetooth.status === 'online')
-          ? 'badge badge-online' : 'badge badge-offline';
-
-        if (data.mqtt) {
-          const mqttOnline = data.mqtt.status === 'online';
-          const ovMqttBadge = document.getElementById('ov-mqtt-badge');
-          if (ovMqttBadge) {
-            ovMqttBadge.innerText = mqttOnline ? 'Online (1883)' : 'Offline';
-            ovMqttBadge.className = mqttOnline ? 'badge badge-online' : 'badge badge-offline';
-          }
+        renderStatus(statusRes);
+        renderMatter(matterRes);
+        if (devRes.success) {
+          appState.devices = devRes.devices || [];
+          renderDevices();
         }
-
-        if (data.automations) {
-          setStat('ov-auto-active', `${data.automations.rules_count || 0} configured`);
-          const autoBadge = document.getElementById('ov-auto-badge');
-          if (autoBadge) {
-            autoBadge.innerText = data.automations.status === 'running' ? 'Active' : 'Stopped';
-            autoBadge.className = data.automations.status === 'running' ? 'badge badge-online' : 'badge badge-offline';
-          }
-        }
-
-        setStat('ov-5g-ip', data.system.uplink_5g_ip);
-        setStat('ov-eth-ip', data.system.ethernet_wan_ip);
-        setStat('net-5g-ssid', 'SSID: ' + (data.system.uplink_5g_ssid || '—'));
-        setStat('net-5g-addr', 'IP: ' + (data.system.uplink_5g_ip || '—'));
-        setStat('net-eth-addr', 'IP: ' + (data.system.ethernet_wan_ip || '—'));
-
-        const uptimeM = Math.round(data.system.uptime_seconds / 60);
-        const freeMb = Math.round(data.system.memory_available_kb / 1024);
-        setStat('ov-ram-uptime', `${freeMb} MB free • ${uptimeM}m uptime`);
-
-        if (data.storage) {
-          const emmcMounted = data.storage.emmc_data_mounted;
-          const dataFree = data.storage.data_free_mb || 0;
-          const dataTotal = data.storage.data_total_mb || 3323;
-          const rootFree = data.storage.rootfs_free_mb || 0;
-          const rootTotal = data.storage.rootfs_total_mb || 108;
-          const usedPct = dataTotal > 0 ? Math.round(((dataTotal - dataFree) / dataTotal) * 100) : 0;
-
-          if (emmcMounted) {
-            setStat('ov-emmc-storage', `${dataFree} MB free of ${dataTotal} MB (${usedPct}% used)`);
-            const hBadge = document.getElementById('header-emmc-badge');
-            if (hBadge) {
-              hBadge.innerText = `eMMC 4GB (${dataFree} MB Free)`;
-              hBadge.className = 'badge badge-online';
-            }
-            const mBtn = document.getElementById('btn-mount-emmc');
-            if (mBtn) {
-              mBtn.innerText = '✅ /data Mounted';
-              mBtn.disabled = true;
-            }
-          } else {
-            setStat('ov-emmc-storage', 'Unmounted (/dev/mmcblk0p19 - 3.5GB available)');
-            const hBadge = document.getElementById('header-emmc-badge');
-            if (hBadge) {
-              hBadge.innerText = 'eMMC Unmounted';
-              hBadge.className = 'badge badge-warning';
-            }
-            const mBtn = document.getElementById('btn-mount-emmc');
-            if (mBtn) {
-              mBtn.innerText = '💾 Mount /data';
-              mBtn.disabled = false;
-            }
-          }
-          const rootUsedPct = rootTotal > 0 ? Math.round(((rootTotal - rootFree) / rootTotal) * 100) : 0;
-          setStat('ov-rootfs-storage', `${rootFree} MB free of ${rootTotal} MB (${rootUsedPct}% used)`);
-        }
-
-        const sinricBadge = document.getElementById('sinric-status-badge');
-        if (sinricBadge) {
-          sinricBadge.innerText = sinricOnline ? 'CONNECTED' : 'OFFLINE';
-          sinricBadge.className = sinricOnline ? 'badge badge-online' : 'badge badge-offline';
-        }
-
-        // Live check for physical button or web-triggered pairing
-        fetch('/cgi-bin/api.cgi?permit_status')
-          .then(r => r.json())
-          .then(pData => {
-            const rem = pData.permit_remaining || 0;
-            const banner = document.getElementById('global-pairing-banner');
-            const bTimer = document.getElementById('banner-timer');
-            const prog = document.getElementById('permit-progress');
-            const pTimer = document.getElementById('permit-timer');
-            const fillEl = document.getElementById('permit-fill');
-
-            if (rem > 0) {
-              if (banner) {
-                banner.style.display = 'flex';
-                if (bTimer) bTimer.innerText = `${rem}s remaining`;
-              }
-              if (prog) {
-                prog.style.display = 'block';
-                if (pTimer) pTimer.innerText = `${rem}s remaining`;
-                if (fillEl) fillEl.style.width = `${(rem / 180) * 100}%`;
-              }
-            } else {
-              if (banner) banner.style.display = 'none';
-              if (prog && !permitInterval) prog.style.display = 'none';
-            }
-
-            if (pData.discovered && pData.discovered.length > 0) {
-              const discPanel = document.getElementById('discovered-panel');
-              const discList = document.getElementById('discovered-list');
-              if (discPanel && discList) {
-                discPanel.style.display = 'block';
-                discList.innerHTML = pData.discovered.map(d => `
-                  <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:var(--card-bg); padding:10px; border-radius:6px; margin-top:6px;">
-                    <div style="flex:1; min-width:200px;">
-                      <div style="font-weight:700; font-family:monospace; font-size:0.85rem;">${d.ieee}</div>
-                      <div style="font-size:0.75rem; color:var(--text-muted);">NWK: 0x${d.nwk.toString(16).toUpperCase()} • Suggested: ${d.suggested_type || 'button'}</div>
-                    </div>
-                    <input type="text" id="dev-name-${d.nwk}" placeholder="Device Name" value="${d.suggested_type === 'button' ? 'Smart Button' : 'Sensor'}" style="padding:4px 8px; font-size:0.8rem; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:4px; width:160px;">
-                    <select id="dev-type-${d.nwk}" style="padding:4px 8px; font-size:0.8rem; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:4px;">
-                      <option value="button" ${d.suggested_type === 'button' ? 'selected' : ''}>Button / Doorbell</option>
-                      <option value="motion" ${d.suggested_type === 'motion' ? 'selected' : ''}>Motion Sensor</option>
-                      <option value="switch">Switch / Relay</option>
-                    </select>
-                    <input type="text" id="dev-sinric-${d.nwk}" placeholder="Sinric Device ID" style="padding:4px 8px; font-size:0.8rem; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:4px; width:180px;">
-                    <button class="btn btn-green btn-sm" onclick="addDiscoveredDevice('${d.ieee}', ${d.nwk})">Save &amp; Bind</button>
-                  </div>
-                `).join('');
-              }
-            }
-          })
-          .catch(() => {});
-
-        if (document.getElementById('tab-logs')?.classList.contains('active')) {
-          loadEvents();
-        }
-
-        statusLoaded = true;
-      } catch (err) {
-        document.getElementById('global-badge').innerText = 'Backend unreachable';
-        document.getElementById('global-badge').className = 'badge badge-offline';
-        log('Status poll failed: ' + err);
-      }
-    }
-
-    async function expandStorage() {
-      const btn = document.getElementById('btn-mount-emmc');
-      if (btn) btn.disabled = true;
-      showToast('Mounting 3.5GB eMMC storage partition (/data)...');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?action=expand_storage');
-        const data = await res.json();
-        showToast(data.message || 'Storage expanded successfully (/data mounted)');
-        fetchStatus();
-      } catch (err) {
-        showToast('Storage expansion error: ' + err);
-        if (btn) btn.disabled = false;
-      }
-    }
-
-    // BLE Subsystem - Paired Devices
-    async function loadPairedBle() {
-      const container = document.getElementById('ble-paired-list');
-      renderLoading(container, 'Loading paired BLE devices…');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?ble_paired');
-        const data = await res.json();
-        const devices = data.devices || [];
-
-        if (devices.length === 0) {
-          renderEmpty(container, 'No Bluetooth devices paired yet. Pair below or scan nearby peripherals.');
-          return;
-        }
-
-        container.innerHTML = devices.map(d => {
-          const isMotion = d.type === 'motion';
-          const isLight = d.profile === 'bulb_triones' || d.profile === 'bulb_govee' || d.type === 'light';
-          const isPlug = d.profile === 'tuya_ble' || d.type === 'plug';
-          const motionBadge = d.motion ?
-            `<span class="badge" style="background:#ef4444; color:#fff;">🚨 MOTION DETECTED</span>` :
-            `<span class="badge" style="background:#10b981; color:#fff;">💤 CLEAR / IDLE</span>`;
-
-          let metaExtra = '';
-          if (d.temperature !== null && d.temperature !== undefined) metaExtra += ` • 🌡️ <strong>${d.temperature}°C</strong>`;
-          if (d.humidity !== null && d.humidity !== undefined) metaExtra += ` • 💧 <strong>${d.humidity}%</strong>`;
-          if (d.battery !== null && d.battery !== undefined) metaExtra += ` • 🔋 <strong>${d.battery}%</strong>`;
-          if (d.light && d.light !== 'unknown') metaExtra += ` • Light: <strong>${d.light}</strong>`;
-          if (d.last_seen && d.last_seen !== 'N/A') metaExtra += ` • Last: <code>${d.last_seen}</code>`;
-
-          let actionButtons = '';
-          if (isMotion) {
-            actionButtons = `
-              ${motionBadge}
-              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-            `;
-          } else if (isLight) {
-            actionButtons = `
-              <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile || 'bulb_triones'}')">💡 ON</button>
-              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile || 'bulb_triones'}')">OFF</button>
-              <button class="btn btn-outline btn-sm" onclick="triggerBleDevice('${d.mac}', 'brightness', '${d.profile || 'bulb_triones'}', {brightness: 50})">50%</button>
-              <button class="btn btn-outline btn-sm" onclick="triggerBleDevice('${d.mac}', 'brightness', '${d.profile || 'bulb_triones'}', {brightness: 100})">100%</button>
-              <button class="btn btn-outline btn-sm" style="color:#ef4444; padding:2px 6px;" title="Red" onclick="triggerBleDevice('${d.mac}', 'rgb', '${d.profile || 'bulb_triones'}', {rgb: '255,0,0'})">🔴</button>
-              <button class="btn btn-outline btn-sm" style="color:#10b981; padding:2px 6px;" title="Green" onclick="triggerBleDevice('${d.mac}', 'rgb', '${d.profile || 'bulb_triones'}', {rgb: '0,255,0'})">🟢</button>
-              <button class="btn btn-outline btn-sm" style="color:#3b82f6; padding:2px 6px;" title="Blue" onclick="triggerBleDevice('${d.mac}', 'rgb', '${d.profile || 'bulb_triones'}', {rgb: '0,0,255'})">🔵</button>
-              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-            `;
-          } else if (isPlug) {
-            actionButtons = `
-              <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile || 'tuya_ble'}')">🔌 ON</button>
-              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile || 'tuya_ble'}')">OFF</button>
-              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-            `;
-          } else if (d.type === 'meter' || d.type === 'sensor') {
-            actionButtons = `
-              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-            `;
-          } else {
-            actionButtons = `
-              <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'press', 'switchbot')">⚡ Press</button>
-              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', 'switchbot')">Turn ON</button>
-              <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', 'switchbot')">Turn OFF</button>
-              <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="unpairBle('${d.mac}')">Unpair</button>
-            `;
-          }
-
-          const icon = d.icon || (isLight ? '💡' : (isPlug ? '🔌' : (isMotion ? '🚶' : '🤖')));
-          return `
-            <div class="device-item" style="border-left: 3px solid ${isMotion ? 'var(--warning)' : (isLight ? '#f59e0b' : 'var(--primary)')};">
-              <div class="device-info">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span style="font-size:1.1rem;">${icon}</span>
-                  <span class="device-name">${d.name || 'BLE Device'}</span>
-                  <span class="badge badge-primary">${d.type.toUpperCase()}</span>
-                  <span class="badge badge-offline">${d.profile ? d.profile.toUpperCase() : 'BLE'}</span>
-                  <span class="badge badge-online">ONLINE</span>
-                </div>
-                <div class="device-meta">
-                  MAC: <strong style="color:var(--text);">${d.mac}</strong> • Sinric ID: <code>${d.sinric_id || 'N/A'}</code>${metaExtra}
-                </div>
-              </div>
-              <div class="actions" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                ${actionButtons}
-              </div>
-            </div>
-          `;
-        }).join('');
-      } catch (err) {
-        log('Error loading paired BLE devices: ' + err);
-        renderEmpty(container, `Failed to load paired devices: ${err}`, 'error');
-      }
-    }
-
-    async function pairManualBle() {
-      const mac = document.getElementById('new-ble-mac').value.trim();
-      const name = document.getElementById('new-ble-name').value.trim();
-      const sel = document.getElementById('new-ble-type');
-      const type = sel.value;
-      const profile = sel.options[sel.selectedIndex].getAttribute('data-profile') || 'switchbot';
-
-      if (!mac) {
-        showToast('Please provide a valid MAC address');
-        return;
-      }
-
-      log(`Pairing BLE device ${mac} (${name}) [${profile}]…`);
-      try {
-        const url = `/cgi-bin/api.cgi?ble_pair&mac=${encodeURIComponent(mac)}&name=${encodeURIComponent(name || 'BLE Device')}&type=${encodeURIComponent(type)}&profile=${encodeURIComponent(profile)}`;
-        const res = await fetch(url);
-        const data = await res.json();
-        if (data.success) {
-          showToast(data.message || `Paired ${mac} successfully!`);
-          log(data.message || `Paired ${mac}`);
-          loadPairedBle();
-          loadConfig();
-        } else {
-          showToast('Pairing failed: ' + (data.error || 'Unknown'));
+        if (autoRes.success) {
+          appState.automations = autoRes.automations || [];
+          renderAutomations();
         }
       } catch (err) {
-        log('Pairing error: ' + err);
+        console.error('Fetch status failed:', err);
       }
     }
 
-    async function pairDeviceFromScan(mac, name, type, profile) {
-      log(`Pairing scanned peripheral ${mac} (${name}) [${profile || 'auto'}]…`);
-      try {
-        const url = `/cgi-bin/api.cgi?ble_pair&mac=${encodeURIComponent(mac)}&name=${encodeURIComponent(name || 'BLE Device')}&type=${encodeURIComponent(type || 'switch')}&profile=${encodeURIComponent(profile || 'switchbot')}`;
-        const res = await fetch(url);
-        const data = await res.json();
-        showToast(data.message || `Paired ${mac}!`);
-        loadPairedBle();
-        loadConfig();
-      } catch (err) {
-        log('Pair error: ' + err);
-      }
+    function renderStatus(data) {
+      if (!data || !data.system) return;
+      const memUsedMb = Math.round((data.system.memory_total_kb - data.system.memory_available_kb) / 1024);
+      const memTotalMb = Math.round(data.system.memory_total_kb / 1024);
+      document.getElementById('mem-status-val').textContent = `${memUsedMb} MB / ${memTotalMb} MB`;
+
+      const storage = data.storage || {};
+      document.getElementById('storage-status-val').textContent = storage.emmc_data_mounted ? `${storage.data_free_mb} MB Free` : 'Not mounted';
+
+      document.getElementById('uplink-ip-val').textContent = data.system.uplink_5g_ip || '—';
+      document.getElementById('uplink-ssid-val').textContent = `SSID: ${data.system.uplink_5g_ssid || '—'}`;
+      document.getElementById('eth-ip-val').textContent = data.system.ethernet_wan_ip || '—';
     }
 
-    async function unpairBle(mac) {
-      if (!confirm(`Are you sure you want to unpair device ${mac}?`)) return;
-      log(`Unpairing BLE device ${mac}…`);
-      try {
-        const res = await fetch(`/cgi-bin/api.cgi?ble_unpair&mac=${encodeURIComponent(mac)}`);
-        const data = await res.json();
-        showToast(data.message || `Unpaired ${mac}`);
-        log(data.message || `Unpaired ${mac}`);
-        loadPairedBle();
-        loadConfig();
-      } catch (err) {
-        log('Unpair error: ' + err);
-      }
-    }
+    function renderMatter(data) {
+      if (!data || !data.matter) return;
+      const m = data.matter;
+      document.getElementById('matter-code-text').textContent = m.manual_code || '1005-402-9318';
+      document.getElementById('matter-passcode').textContent = m.passcode || '48022044';
+      document.getElementById('matter-disc').textContent = m.discriminator || '1096';
 
-    // BLE Subsystem - Scanner
-    async function scanBle() {
-      const btn = document.getElementById('btn-scan-ble');
-      const progress = document.getElementById('ble-scan-progress');
-      const container = document.getElementById('ble-devices-list');
-
-      btn.disabled = true;
-      btn.innerText = '⏳ Scanning (3s)…';
-      progress.style.display = 'block';
-      renderLoading(container, 'Scanning 2.4GHz spectrum for Bluetooth peripherals…');
-      log('Scanning 2.4GHz spectrum for Bluetooth Low Energy peripherals…');
-
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?ble_scan');
-        const data = await res.json();
-        const devices = data.devices || [];
-        setStat('ov-ble-count', `${devices.length} found`);
-
-        if (devices.length === 0) {
-          renderEmpty(container, 'No BLE peripherals detected nearby.');
-        } else {
-          container.innerHTML = devices.map(d => {
-            const isLight = d.profile === 'bulb_triones' || d.profile === 'bulb_govee';
-            const isPlug = d.profile === 'tuya_ble';
-            const isBot = d.profile === 'switchbot';
-            const icon = d.icon || (isLight ? '💡' : (isPlug ? '🔌' : (isBot ? '🤖' : '📱')));
-
-            let devActions = '';
-            if (isLight) {
-              devActions = `
-                <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile}')">💡 ON</button>
-                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile}')">OFF</button>
-              `;
-            } else if (isPlug) {
-              devActions = `
-                <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', '${d.profile}')">🔌 ON</button>
-                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', '${d.profile}')">OFF</button>
-              `;
-            } else if (isBot) {
-              devActions = `
-                <button class="btn btn-green btn-sm" onclick="triggerBleDevice('${d.mac}', 'press', 'switchbot')">⚡ Press</button>
-                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'on', 'switchbot')">ON</button>
-                <button class="btn btn-sm" onclick="triggerBleDevice('${d.mac}', 'off', 'switchbot')">OFF</button>
-              `;
-            }
-
-            const safeName = (d.name || d.type).replace(/'/g, "\\'");
-            const pairType = isLight ? 'light' : (isPlug ? 'plug' : (d.type.includes('Sensor') || d.temperature !== null ? 'sensor' : 'switch'));
-            devActions += `<button class="btn btn-primary btn-sm" onclick="pairDeviceFromScan('${d.mac}', '${safeName}', '${pairType}', '${d.profile}')">⭐ Pair to Hub</button>`;
-
-            let telemetryBadges = '';
-            if (d.temperature !== null && d.temperature !== undefined) telemetryBadges += `<span class="badge badge-online">🌡️ ${d.temperature}°C</span> `;
-            if (d.humidity !== null && d.humidity !== undefined) telemetryBadges += `<span class="badge badge-online">💧 ${d.humidity}%</span> `;
-            if (d.battery !== null && d.battery !== undefined) telemetryBadges += `<span class="badge badge-online">🔋 ${d.battery}%</span> `;
-
-            return `
-              <div class="device-item">
-                <div class="device-info">
-                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span style="font-size:1.1rem;">${icon}</span>
-                    <span class="device-name">${d.name || 'Unnamed Peripheral'}</span>
-                    <span class="badge ${d.profile !== 'generic' ? 'badge-primary' : 'badge-offline'}">${d.type}</span>
-                    <span class="badge badge-offline">${d.profile.toUpperCase()}</span>
-                    ${telemetryBadges}
-                  </div>
-                  <div class="device-meta">MAC: <strong>${d.mac}</strong> • RSSI: ${d.rssi} dBm</div>
-                </div>
-                <div class="actions" style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-                  ${devActions}
-                </div>
-              </div>
-            `;
-          }).join('');
-        }
-        log(`BLE scan complete: ${devices.length} peripherals located.`);
-        showToast(`Located ${devices.length} Bluetooth devices`);
-      } catch (err) {
-        log('BLE scan error: ' + err);
-        renderEmpty(container, 'BLE scan failed. Check that the Bluetooth radio is initialized.', 'error');
-      } finally {
-        btn.disabled = false;
-        btn.innerText = '🔍 Scan Nearby BLE Devices (3s)';
-        progress.style.display = 'none';
-      }
-    }
-
-    async function triggerBleDevice(mac, cmd, profile = 'auto', extra = {}) {
-      log(`Sending BLE command [${cmd}] to ${mac} (profile=${profile})…`);
-      try {
-        let url = `/cgi-bin/api.cgi?ble_trigger&mac=${encodeURIComponent(mac)}&cmd=${encodeURIComponent(cmd)}&profile=${encodeURIComponent(profile)}`;
-        if (extra.brightness !== undefined) url += `&brightness=${encodeURIComponent(extra.brightness)}`;
-        if (extra.rgb) url += `&rgb=${encodeURIComponent(extra.rgb)}`;
-        const res = await fetch(url);
-        const data = await res.json();
-        log(data.message || 'Command executed.');
-        showToast(data.message || 'BLE command dispatched!');
-      } catch (err) {
-        log(`Trigger error: ${err}`);
-      }
-    }
-
-    async function triggerBot(mac, cmd) {
-      return triggerBleDevice(mac, cmd, 'switchbot');
-    }
-
-    async function initBle() {
-      log('Initializing Qualcomm CSR8811 UART on /dev/ttyMSM2…');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?ble_init');
-        const data = await res.json();
-        log(data.message || 'Bluetooth initialized.');
-        showToast('Bluetooth radio initialized');
-        fetchStatus();
-      } catch (e) { log('Error: ' + e); }
-    }
-
-    // Zigbee Subsystem
-    async function loadZigbeeDevices() {
-      const tbody = document.getElementById('zigbee-nodes-table');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?zigbee_devices');
-        const data = await res.json();
-        const devices = data.devices || [];
-        if (devices.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="5"><div class="state-msg">No Zigbee devices joined yet. Open pairing to add sensors.</div></td></tr>`;
-          return;
-        }
-        tbody.innerHTML = devices.map(dev => `
-          <tr>
-            <td style="color:var(--primary); font-weight:600;">${dev.ieee}</td>
-            <td>${dev.type}</td>
-            <td><span style="color:var(--success); font-weight:600;">${dev.lqi}</span> / 255</td>
-            <td>${dev.battery}%</td>
-            <td><span class="badge badge-online">${dev.status}</span></td>
-          </tr>
-        `).join('');
-      } catch (e) {
-        log('Error loading Zigbee nodes: ' + e);
-        tbody.innerHTML = `<tr><td colspan="5"><div class="state-msg state-error">Failed to load Zigbee nodes: ${e}</div></td></tr>`;
-      }
-    }
-
-    let permitInterval = null;
-
-    async function stopPermitJoin() {
-      try {
-        await fetch('/cgi-bin/api.cgi?permit_stop');
-        clearInterval(permitInterval);
-        permitInterval = null;
-        const banner = document.getElementById('global-pairing-banner');
-        if (banner) banner.style.display = 'none';
-        document.getElementById('permit-progress').style.display = 'none';
-        document.getElementById('discovered-panel').style.display = 'none';
-        showToast('Pairing window closed.');
-        loadZigbeeDevices();
-      } catch (e) {
-        log('Error stopping permit join: ' + e);
-      }
-    }
-
-    async function permitJoin() {
-      log('Opening Zigbee pairing window for 180 seconds…');
-      try {
-        await fetch('/cgi-bin/api.cgi?permit_join');
-        showToast('Pairing mode active for 180s!');
-
-        const banner = document.getElementById('global-pairing-banner');
-        const bTimer = document.getElementById('banner-timer');
-        const prog = document.getElementById('permit-progress');
-        const timerEl = document.getElementById('permit-timer');
-        const fillEl = document.getElementById('permit-fill');
-        const discPanel = document.getElementById('discovered-panel');
-        const discList = document.getElementById('discovered-list');
-
-        if (banner) banner.style.display = 'flex';
-        prog.style.display = 'block';
-
-        clearInterval(permitInterval);
-        permitInterval = setInterval(async () => {
-          try {
-            const stRes = await fetch('/cgi-bin/api.cgi?permit_status');
-            const st = await stRes.json();
-            const remaining = st.permit_remaining || 0;
-            if (bTimer) bTimer.innerText = `${remaining}s remaining`;
-            timerEl.innerText = `${remaining}s remaining`;
-            fillEl.style.width = `${(remaining / 180) * 100}%`;
-
-            if (st.discovered && st.discovered.length > 0) {
-              discPanel.style.display = 'block';
-              discList.innerHTML = st.discovered.map(d => `
-                <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:var(--card-bg); padding:10px; border-radius:6px; margin-top:6px;">
-                  <div style="flex:1; min-width:200px;">
-                    <div style="font-weight:700; font-family:monospace; font-size:0.85rem;">${d.ieee}</div>
-                    <div style="font-size:0.75rem; color:var(--text-muted);">NWK: 0x${d.nwk.toString(16).toUpperCase()} • Suggested: ${d.suggested_type || 'button'}</div>
-                  </div>
-                  <input type="text" id="dev-name-${d.nwk}" placeholder="Device Name (e.g. Hallway Button)" value="${d.suggested_type === 'button' ? 'Smart Button' : 'Sensor'}" style="padding:4px 8px; font-size:0.8rem; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:4px; width:160px;">
-                  <select id="dev-type-${d.nwk}" style="padding:4px 8px; font-size:0.8rem; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:4px;">
-                    <option value="button" ${d.suggested_type === 'button' ? 'selected' : ''}>Button / Doorbell</option>
-                    <option value="motion" ${d.suggested_type === 'motion' ? 'selected' : ''}>Motion Sensor</option>
-                    <option value="switch">Switch / Relay</option>
-                  </select>
-                  <input type="text" id="dev-sinric-${d.nwk}" placeholder="Sinric Device ID" style="padding:4px 8px; font-size:0.8rem; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:4px; width:180px;">
-                  <button class="btn btn-green btn-sm" onclick="addDiscoveredDevice('${d.ieee}', ${d.nwk})">Save &amp; Bind</button>
-                </div>
-              `).join('');
-            }
-
-            if (remaining <= 0) {
-              clearInterval(permitInterval);
-              permitInterval = null;
-              if (banner) banner.style.display = 'none';
-              prog.style.display = 'none';
-              log('Zigbee pairing window closed.');
-              loadZigbeeDevices();
-            }
-          } catch (err) {
-            // ignore temporary poll errors
-          }
-        }, 1000);
-      } catch (e) { log('Error: ' + e); }
-    }
-
-    async function addDiscoveredDevice(ieee, nwk) {
-      const name = document.getElementById(`dev-name-${nwk}`).value || 'Zigbee Device';
-      const type = document.getElementById(`dev-type-${nwk}`).value || 'button';
-      const sinricId = document.getElementById(`dev-sinric-${nwk}`).value || ('REPLACE_WITH_SINRIC_' + type.toUpperCase() + '_ID');
-      const dev = {
-        name: name,
-        type: type,
-        sinric_id: sinricId,
-        protocol: 'zigbee',
-        ieee: ieee
-      };
-      try {
-        await fetch('/cgi-bin/api.cgi?save_device', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(dev)
-        });
-        showToast(`Saved "${name}" to Hub!`);
-        document.getElementById('discovered-panel').style.display = 'none';
-        loadZigbeeDevices();
-        loadDevices();
-        loadConfig();
-      } catch (e) {
-        log('Error saving device: ' + e);
-      }
-    }
-
-    function copySocketUri() {
-      const uri = document.getElementById('zigbee-socket-uri').innerText;
-      navigator.clipboard.writeText(uri).then(() => showToast('Copied socket URI to clipboard!'));
-    }
-
-    async function restartZigbee() {
-      log('Restarting ezsp-bridge daemon…');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?restart_zigbee');
-        const data = await res.json();
-        log(data.message || 'Restarted.');
-        showToast('Zigbee service restarted');
-        setTimeout(fetchStatus, 1500);
-        setTimeout(loadZigbeeDevices, 2000);
-      } catch (e) { log('Error: ' + e); }
-    }
-
-    // Modal Helpers
-    function openModal(id) {
-      const el = document.getElementById(id);
-      if (el) el.classList.add('active');
-    }
-
-    function closeModal(id) {
-      const el = document.getElementById(id);
-      if (el) el.classList.remove('active');
-    }
-
-    function onProtoChange() {
-      const proto = document.getElementById('modal-dev-proto').value;
-      const lbl = document.getElementById('modal-addr-label');
-      const input = document.getElementById('modal-dev-addr');
-      if (proto === 'zigbee') {
-        lbl.innerText = 'Hardware Address (IEEE 64-bit Address)';
-        input.placeholder = 'e.g. 00:12:4b:00:23:45:67:89';
+      const badge = document.getElementById('matter-status-badge');
+      if (m.commissioned) {
+        badge.className = 'badge badge-online';
+        badge.textContent = '● Commissioned';
       } else {
-        lbl.innerText = 'Bluetooth MAC Address';
-        input.placeholder = 'e.g. AA:BB:CC:DD:EE:FF';
-      }
-    }
-
-    function openAddDeviceModal() {
-      document.getElementById('modal-dev-title').innerText = '➕ Add Device';
-      document.getElementById('modal-dev-orig-id').value = '';
-      document.getElementById('modal-dev-name').value = '';
-      document.getElementById('modal-dev-proto').value = 'zigbee';
-      document.getElementById('modal-dev-type').value = 'button';
-      document.getElementById('modal-dev-addr').value = '';
-      document.getElementById('modal-dev-sinric').value = '';
-      onProtoChange();
-      openModal('device-modal');
-    }
-
-    function openEditDeviceModal(dev) {
-      document.getElementById('modal-dev-title').innerText = '✏️ Edit Device';
-      document.getElementById('modal-dev-orig-id').value = dev.sinric_id || dev.ieee || dev.mac || '';
-      document.getElementById('modal-dev-name').value = dev.name || '';
-      document.getElementById('modal-dev-proto').value = dev.protocol || (dev.ieee ? 'zigbee' : 'ble');
-      document.getElementById('modal-dev-type').value = dev.type || 'switch';
-      document.getElementById('modal-dev-addr').value = dev.ieee || dev.mac || '';
-      document.getElementById('modal-dev-sinric').value = (dev.sinric_id && !dev.sinric_id.startsWith('REPLACE_')) ? dev.sinric_id : '';
-      onProtoChange();
-      openModal('device-modal');
-    }
-
-    async function saveDeviceFromModal() {
-      const name = document.getElementById('modal-dev-name').value.trim();
-      const proto = document.getElementById('modal-dev-proto').value;
-      const type = document.getElementById('modal-dev-type').value;
-      const addr = document.getElementById('modal-dev-addr').value.trim();
-      let sinricId = document.getElementById('modal-dev-sinric').value.trim();
-
-      if (!name) { showToast('Please enter a device name'); return; }
-      if (!addr) { showToast('Please enter hardware address'); return; }
-
-      if (!sinricId) {
-        sinricId = 'REPLACE_WITH_SINRIC_' + type.toUpperCase() + '_ID';
+        badge.className = 'badge badge-warning';
+        badge.textContent = '● Ready to Pair';
       }
 
-      const dev = {
-        name: name,
-        type: type,
-        protocol: proto,
-        sinric_id: sinricId
-      };
-      if (proto === 'zigbee') {
-        dev.ieee = addr;
-      } else {
-        dev.mac = addr.toLowerCase();
-      }
-
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?save_device', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(dev)
+      if (typeof QRious !== 'undefined') {
+        new QRious({
+          element: document.getElementById('matter-qr-canvas'),
+          value: m.qr_code || 'MT:Y.K90AFN009WY54L010',
+          size: 160,
+          level: 'M'
         });
-        const data = await res.json();
-        if (data.success !== false) {
-          showToast(data.message || `Device "${name}" saved!`);
-          closeModal('device-modal');
-          loadDevices();
-          loadConfig();
-          if (proto === 'zigbee') loadZigbeeDevices();
-          else loadPairedBle();
-        } else {
-          showToast('Failed to save device: ' + (data.error || 'Unknown error'));
-        }
-      } catch (err) {
-        showToast('Error saving device: ' + err);
       }
     }
 
-    async function deleteDevice(id, name) {
-      if (!confirm(`Are you sure you want to remove device "${name}" (${id})?`)) return;
-      try {
-        const res = await fetch(`/cgi-bin/api.cgi?delete_device&id=${encodeURIComponent(id)}`);
-        const data = await res.json();
-        if (data.success !== false) {
-          showToast(data.message || `Removed device "${name}"`);
-          loadDevices();
-          loadConfig();
-          loadZigbeeDevices();
-          loadPairedBle();
-        } else {
-          showToast('Failed to remove device: ' + (data.error || 'Unknown error'));
-        }
-      } catch (err) {
-        showToast('Error removing device: ' + err);
-      }
-    }
-
-    // Credentials Modal
-    function openCredsModal() {
-      loadCredentials();
-      openModal('creds-modal');
-    }
-
-    async function loadCredentials() {
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?get_credentials');
-        const data = await res.json();
-        if (data.sinricpro) {
-          const key = data.sinricpro.app_key || '';
-          const sec = data.sinricpro.app_secret || '';
-          document.getElementById('modal-app-key').value = key;
-          document.getElementById('modal-app-secret').value = sec;
-          const displayEl = document.getElementById('display-app-key');
-          if (displayEl) {
-            displayEl.innerText = key ? (key.substring(0, 8) + '••••••••••••••••••••') : 'Not Configured';
-          }
-        }
-      } catch (e) {
-        log('Error loading credentials: ' + e);
-      }
-    }
-
-    async function saveCredentialsFromModal() {
-      const key = document.getElementById('modal-app-key').value.trim();
-      const sec = document.getElementById('modal-app-secret').value.trim();
-      if (!key || !sec) {
-        showToast('Both App Key and App Secret are required');
-        return;
-      }
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?save_credentials', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sinricpro: { app_key: key, app_secret: sec } })
-        });
-        const data = await res.json();
-        if (data.success !== false) {
-          showToast('Credentials saved successfully!');
-          closeModal('creds-modal');
-          loadCredentials();
-          loadConfig();
-        } else {
-          showToast('Failed to save credentials: ' + (data.error || 'Unknown error'));
-        }
-      } catch (e) {
-        showToast('Error saving credentials: ' + e);
-      }
-    }
-
-    // Devices & Sinric Pro Subsystem
-    async function loadDevices() {
-      const container = document.getElementById('sinric-devices-list');
-      const countEl = document.getElementById('sinric-dev-count');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?get_devices');
-        const data = await res.json();
-        const devs = data.devices || [];
-
-        if (countEl) countEl.innerText = `${devs.length} Devices`;
-        setStat('ov-sinric-devs', `${devs.length} configured`);
-
-        if (devs.length === 0) {
-          renderEmpty(container, 'No devices configured yet. Click "+ Add Device" above or pair via Zigbee / Bluetooth.');
-          return;
-        }
-
-        container.innerHTML = devs.map(d => {
-          const isZigbee = (d.protocol || '').toLowerCase() === 'zigbee' || !!d.ieee;
-          const addr = d.ieee || d.mac || 'N/A';
-          const protoBadge = isZigbee
-            ? `<span class="badge" style="background:rgba(245,158,11,0.15); color:var(--warning); border:1px solid rgba(245,158,11,0.35);">⚡ Zigbee</span>`
-            : `<span class="badge" style="background:rgba(56,189,248,0.15); color:var(--primary); border:1px solid rgba(56,189,248,0.35);">📱 BLE</span>`;
-
-          const sid = (d.sinric_id || '').trim();
-          const needsSid = !sid || sid.startsWith('REPLACE_');
-          const sidBadge = needsSid
-            ? `<span class="badge badge-warning">⚠️ Needs Sinric ID</span>`
-            : `<span class="badge badge-online">✅ Linked to Cloud</span>`;
-
-          const sidText = needsSid
-            ? `<span style="color:var(--warning); font-size:0.75rem;">Not linked yet (click Edit to paste ID)</span>`
-            : `<code style="color:var(--primary); font-size:0.8rem;">${sid}</code>`;
-
-          const typeBadge = `<span class="badge badge-primary">${(d.type || 'device').toUpperCase()}</span>`;
-          const devJson = JSON.stringify(d).replace(/"/g, '&quot;');
-          const delId = sid || d.ieee || d.mac;
-
-          return `
-            <div class="device-item" style="border-left: 3px solid ${needsSid ? 'var(--warning)' : 'var(--success)'};">
-              <div class="device-info">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span class="device-name">${d.name || 'Unnamed Device'}</span>
-                  ${typeBadge}
-                  ${protoBadge}
-                  ${sidBadge}
-                </div>
-                <div class="device-meta" style="margin-top:2px;">
-                  ${isZigbee ? 'IEEE' : 'MAC'}: <strong style="color:var(--text);">${addr}</strong> • Sinric ID: ${sidText}
-                </div>
-              </div>
-              <div class="actions">
-                <button class="btn btn-outline btn-sm" onclick='openEditDeviceModal(${devJson})'>✏️ Edit</button>
-                <button class="btn btn-outline btn-sm" style="color:var(--danger); border-color:var(--danger);" onclick="deleteDevice('${delId}', '${d.name || 'Device'}')">🗑️ Remove</button>
-              </div>
-            </div>
-          `;
-        }).join('');
-      } catch (err) {
-        log('Error loading devices: ' + err);
-        renderEmpty(container, `Failed to load devices: ${err}`, 'error');
-      }
-    }
-
-    async function loadConfig() {
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?get_config');
-        const data = await res.json();
-        const editor = document.getElementById('cfg-editor');
-        if (editor) editor.value = JSON.stringify(data, null, 2);
-      } catch (e) {
-        log('Error loading configuration JSON: ' + e);
-      }
-    }
-
-    async function saveConfig() {
-      try {
-        const payload = document.getElementById('cfg-editor').value;
-        const res = await fetch('/cgi-bin/api.cgi?save_config', { method: 'POST', body: payload });
-        const data = await res.json();
-        log(data.message || 'Config saved.');
-        showToast('Configuration saved & Sinric restarted');
-        loadConfig();
-        loadDevices();
-        setTimeout(fetchStatus, 1500);
-      } catch (e) { log('Error saving configuration: ' + e); }
-    }
-
-    function addBleToConfig(mac, name) {
-      try {
-        const cfg = JSON.parse(document.getElementById('cfg-editor').value);
-        cfg.devices = cfg.devices || [];
-        const newId = 'dev_' + Math.random().toString(36).substring(2, 9);
-        cfg.devices.push({
-          sinric_id: newId,
-          name: name,
-          type: 'switch',
-          mac: mac
-        });
-        document.getElementById('cfg-editor').value = JSON.stringify(cfg, null, 2);
-        saveConfig();
-        showToast(`Added ${name} to Sinric Pro`);
-        switchTab('tab-sinric');
-      } catch (e) { log('Error adding device: ' + e); }
-    }
-
-    async function restartSinric() {
-      log('Restarting Sinric Pro cloud bridge…');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?restart_sinric');
-        const data = await res.json();
-        log(data.message || 'Sinric Pro restarted.');
-        showToast('Sinric Pro restarted');
-        setTimeout(fetchStatus, 1500);
-      } catch (e) { log('Error: ' + e); }
-    }
-
-    // Wi-Fi Subsystem
-    async function scanWifi() {
-      const container = document.getElementById('wifi-ap-list');
-      renderLoading(container, 'Scanning Wi-Fi networks…');
-      log('Scanning for nearby 5GHz / 2.4GHz Wi-Fi SSIDs…');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?wifi_scan');
-        const data = await res.json();
-        const aps = data.networks || [];
-        if (aps.length === 0) {
-          renderEmpty(container, 'No wireless networks found.');
-          return;
-        }
-        container.innerHTML = aps.map(ap => `
-          <div class="device-item">
-            <div class="device-info">
-              <span class="device-name">${ap.ssid}</span>
-              <div class="device-meta">Signal: ${ap.signal} dBm • Band: ${ap.freq || '5GHz'}</div>
-            </div>
-            <div>
-              ${ap.connected ? '<span class="badge badge-online">Connected</span>' : `<button class="btn btn-outline btn-sm" onclick="connectWifi('${ap.ssid}')">Connect</button>`}
-            </div>
-          </div>
-        `).join('');
-        showToast(`Found ${aps.length} Wi-Fi networks`);
-      } catch (e) {
-        log('Wi-Fi scan error: ' + e);
-        renderEmpty(container, 'Wi-Fi scan failed. Check wireless interface status.', 'error');
-      }
-    }
-
-    function connectWifi(ssid) {
-      const key = prompt(`Enter Wi-Fi password for ${ssid}:`);
-      if (key !== null) {
-        fetch(`/cgi-bin/api.cgi?wifi_connect&ssid=${encodeURIComponent(ssid)}&key=${encodeURIComponent(key)}`)
-          .then(r => r.json())
-          .then(d => {
-            showToast(d.message || 'Wi-Fi updated!');
-            log(d.message || 'Wi-Fi credentials updated.');
-            setTimeout(fetchStatus, 2000);
-          })
-          .catch(e => log('Wi-Fi connect error: ' + e));
-      }
-    }
-
-    // Device Activity & Event Feed Subsystem
-    let allEvents = [];
-    let currentEventFilter = 'all';
-
-    function setEventFilter(proto) {
-      currentEventFilter = proto;
-      ['all', 'zigbee', 'ble', 'cloud'].forEach(p => {
-        const btn = document.getElementById(`btn-flt-${p}`);
-        if (btn) {
-          if (p === proto) {
-            btn.className = 'btn btn-sm btn-primary';
-          } else {
-            btn.className = 'btn btn-sm btn-outline';
-          }
-        }
-      });
-      renderEventsList();
-    }
-
-    async function loadEvents() {
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?get_events');
-        const data = await res.json();
-        allEvents = data.events || [];
-        renderEventsList();
-      } catch (e) {
-        const container = document.getElementById('events-container');
-        if (container && allEvents.length === 0) {
-          renderEmpty(container, 'Failed to fetch device events: ' + e, 'error');
-        }
-      }
-    }
-
-    async function clearEvents() {
-      if (!confirm('Clear all logged device activity events?')) return;
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?clear_events');
-        await res.json();
-        allEvents = [];
-        renderEventsList();
-        showToast('Device activity log cleared');
-      } catch (e) {
-        showToast('Error clearing events: ' + e);
-      }
-    }
-
-    function renderEventsList() {
-      const container = document.getElementById('events-container');
-      const countBadge = document.getElementById('event-count-badge');
-      if (!container) return;
-
-      const filtered = allEvents.filter(evt => {
-        if (currentEventFilter === 'all') return true;
-        return (evt.protocol || '').toLowerCase() === currentEventFilter;
+    function renderDevices() {
+      const container = document.getElementById('devices-container');
+      const filtered = appState.devices.filter(d => {
+        if (appState.filter === 'zigbee') return d.protocol === 'zigbee';
+        if (appState.filter === 'ble') return d.protocol === 'ble';
+        return true;
       });
 
-      if (countBadge) {
-        countBadge.innerText = `${filtered.length} of ${allEvents.length} events`;
-      }
+      const zCount = appState.devices.filter(d => d.protocol === 'zigbee').length;
+      const bCount = appState.devices.filter(d => d.protocol === 'ble').length;
+      document.getElementById('nav-dev-count').textContent = appState.devices.length;
+      document.getElementById('filter-all-count').textContent = appState.devices.length;
+      document.getElementById('filter-z-count').textContent = zCount;
+      document.getElementById('filter-b-count').textContent = bCount;
 
       if (filtered.length === 0) {
-        const filterLabel = currentEventFilter === 'all' ? '' : ` (${currentEventFilter.toUpperCase()})`;
-        renderEmpty(
-          container,
-          `No device events logged yet${filterLabel}. Press a Zigbee button, trigger motion on the PIR sensor, or send a voice command to see real-time events here.`
-        );
+        container.innerHTML = `
+          <div class="empty-state" style="grid-column: 1 / -1;">
+            <svg role="img" aria-label="No Devices" viewBox="0 0 24 24"><title>Empty</title><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
+            <h3>No Devices Paired Yet</h3>
+            <p>Your IoT Hub is clean and ready. Click "+ Pair Device" to join your first Zigbee or Bluetooth smart device.</p>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openPairModal()">+ Pair First Device</button>
+          </div>
+        `;
         return;
       }
 
-      container.innerHTML = filtered.map(evt => {
-        const proto = (evt.protocol || 'iot').toLowerCase();
-        let borderCol = 'var(--border)';
-        let protoBadgeCls = 'badge-primary';
-        let protoText = 'IOT';
-
-        if (proto === 'zigbee') {
-          borderCol = '#f59e0b';
-          protoBadgeCls = 'badge-warning';
-          protoText = '⚡ ZIGBEE';
-        } else if (proto === 'ble') {
-          borderCol = '#0284c7';
-          protoBadgeCls = 'badge-primary';
-          protoText = '📱 BLE';
-        } else if (proto === 'cloud') {
-          borderCol = '#10b981';
-          protoBadgeCls = 'badge-online';
-          protoText = '☁️ CLOUD';
-        }
-
-        const icon = evt.icon || '📝';
-        const title = evt.title || evt.event_type || 'Device Event';
-        const devName = evt.device_name || evt.device_id || 'Device';
-        const detail = evt.detail || '';
-        const timeStr = evt.timestamp || '';
-        const dateStr = evt.date || '';
-
+      container.innerHTML = filtered.map(dev => {
+        const isZigbee = dev.protocol === 'zigbee';
+        const isChecked = (dev.attributes?.state || 'OFF').toUpperCase() === 'ON';
+        const lqi = dev.attributes?.linkquality !== undefined ? `${dev.attributes.linkquality} LQI` : (isZigbee ? 'Good' : 'RSSI -65dBm');
         return `
-          <div class="event-card" style="border-left: 3px solid ${borderCol};">
-            <div class="event-icon-box">${icon}</div>
-            <div class="event-body">
-              <div class="event-header">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span class="event-title">${title}</span>
-                  <span class="badge ${protoBadgeCls}">${protoText}</span>
-                  <span style="font-weight:600; font-size:0.8rem; color:var(--text);">${devName}</span>
+          <div class="device-tile">
+            <div class="tile-top">
+              <div class="tile-info">
+                <div class="tile-name" onclick="openRenameModal('${dev.id}', '${escapeHtml(dev.name)}')">
+                  ${escapeHtml(dev.name)} ✎
                 </div>
-                <div class="event-time">${dateStr ? dateStr + ' ' : ''}${timeStr}</div>
+                <div class="tile-meta">${dev.vendor || 'Generic'} • ${dev.model || dev.type || 'Smart Device'}</div>
+                <div class="tile-meta" style="font-family:monospace; font-size:0.68rem; color:var(--text-subtle);">${dev.id}</div>
               </div>
-              ${detail ? `<div class="event-detail">${detail}</div>` : ''}
+              <span class="badge ${isZigbee ? 'badge-accent' : 'badge-online'}">${isZigbee ? 'Zigbee' : 'BLE'}</span>
+            </div>
+            <div class="tile-actions">
+              <span style="font-size:0.75rem; color:var(--text-muted);">${lqi}</span>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <label class="switch">
+                  <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleDevice('${dev.id}', this.checked)">
+                  <span class="slider"></span>
+                </label>
+                <button type="button" class="btn btn-danger btn-sm" onclick="deleteDevice('${dev.id}')" title="Unpair Device">🗑️</button>
+              </div>
             </div>
           </div>
         `;
       }).join('');
     }
 
-    // Logs Subsystem
-    async function loadLogs() {
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?get_logs');
-        const data = await res.json();
-        if (logEl) logEl.innerText = (data.logs || []).join('\n');
-      } catch (e) { log('Error fetching logs: ' + e); }
-    }
+    function renderAutomations() {
+      const container = document.getElementById('automations-container');
+      document.getElementById('nav-auto-count').textContent = appState.automations.length;
 
-    function triggerWebRestart() {
-      showToast('Restarting uhttpd web daemon…');
-      fetch('/cgi-bin/api.cgi?restart_ble');
-    }
-
-    // Backup & Restore Subsystem
-    async function loadBackups() {
-      const tbody = document.getElementById('backups-table-body');
-      if (!tbody) return;
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?action=list_backups');
-        const data = await res.json();
-        const backups = data.backups || [];
-        if (backups.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:12px; color:var(--text-muted);">No snapshots found in /data/backup/. Click "Create Snapshot Now" to create your first backup.</td></tr>`;
-          return;
-        }
-        tbody.innerHTML = backups.map(b => `
-          <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-            <td style="padding:8px;">${b.modified || '—'}</td>
-            <td style="padding:8px; font-family:monospace; color:var(--primary);">${b.filename}</td>
-            <td style="padding:8px;">${b.size_kb || 0} KB</td>
-            <td style="padding:8px; text-align:right;">
-              <button class="btn btn-outline btn-sm" style="color:var(--warning); border-color:rgba(245,158,11,0.5);" onclick="restoreSnapshot('${b.filename}')">🔄 Restore</button>
-            </td>
-          </tr>
-        `).join('');
-      } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:12px; color:var(--danger);">Error loading backups: ${e}</td></tr>`;
-      }
-    }
-
-    async function createSnapshot() {
-      showToast('Creating configuration snapshot…');
-      try {
-        const res = await fetch('/cgi-bin/api.cgi?action=backup');
-        const data = await res.json();
-        if (data.success) {
-          showToast('✅ Snapshot created: ' + data.filename);
-          loadBackups();
-        } else {
-          showToast('❌ Snapshot failed: ' + (data.error || 'Unknown error'));
-        }
-      } catch (e) {
-        showToast('❌ Backup error: ' + e);
-      }
-    }
-
-    async function restoreSnapshot(filename) {
-      if (!confirm(`Are you sure you want to restore snapshot "${filename}"?\n\nCurrent pairing tables, tokens, and database will be overwritten, and IoT Hub services will restart.`)) {
+      if (appState.automations.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <svg role="img" aria-label="No Automations" viewBox="0 0 24 24"><title>Empty</title><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+            <h3>No Automations Yet</h3>
+            <p>Create local rules linking sensor triggers to actuator actions directly inside the router.</p>
+          </div>
+        `;
         return;
       }
-      showToast('Restoring snapshot and restarting services…');
+
+      container.innerHTML = appState.automations.map(rule => `
+        <div class="card" style="padding:1rem; flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:700; font-size:0.95rem;">${escapeHtml(rule.name || rule.id)}</div>
+            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">
+              IF [${escapeHtml(rule.trigger?.device || 'Trigger')}] ➔ THEN [${escapeHtml(rule.action?.device || 'Target')}: ${escapeHtml(rule.action?.state || 'TOGGLE')}]
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:12px;">
+            <label class="switch">
+              <input type="checkbox" ${rule.enabled !== false ? 'checked' : ''} onchange="toggleAutomationRule('${rule.id}', this.checked)">
+              <span class="slider"></span>
+            </label>
+            <button type="button" class="btn btn-danger btn-sm" onclick="deleteAutomationRule('${rule.id}')">🗑️</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    window.toggleDevice = async function(devId, isChecked) {
+      const state = isChecked ? 'ON' : 'OFF';
       try {
-        const res = await fetch(`/cgi-bin/api.cgi?action=restore_backup&file=${encodeURIComponent(filename)}`);
-        const data = await res.json();
-        if (data.success) {
-          showToast('✅ Restore complete! Services restarted.');
-          setTimeout(fetchStatus, 2000);
-        } else {
-          showToast('❌ Restore failed: ' + (data.error || 'Unknown error'));
-        }
+        await fetch(`/cgi-bin/api.cgi?action=set_device_state&id=${encodeURIComponent(devId)}&state=${state}`);
       } catch (e) {
-        showToast('❌ Restore error: ' + e);
+        console.error('Toggle failed:', e);
       }
     }
 
-    // Automations Subsystem
-    let currentAutomations = [];
-
-    async function loadAutomations() {
-      const container = document.getElementById('automations-list');
-      if (!container) return;
+    async function startZigbeePairing() {
+      closeModal('pair-modal');
       try {
-        const res = await fetch('/cgi-bin/api.cgi?action=automations');
-        const data = await res.json();
-        currentAutomations = data.automations || [];
+        await fetch('/cgi-bin/api.cgi?action=permit_join&duration=120');
+        appState.pairingSeconds = 120;
+        document.getElementById('pairing-banner').classList.add('active');
+        clearInterval(appState.pairingInterval);
+        appState.pairingInterval = setInterval(() => {
+          appState.pairingSeconds--;
+          document.getElementById('pairing-timer').textContent = `${appState.pairingSeconds}s remaining`;
+          if (appState.pairingSeconds <= 0) {
+            clearInterval(appState.pairingInterval);
+            document.getElementById('pairing-banner').classList.remove('active');
+            fetchStatus();
+          }
+        }, 1000);
+      } catch (e) {
+        alert('Pairing error: ' + e);
+      }
+    }
 
-        const activeCount = currentAutomations.filter(r => r.enabled !== false).length;
-        setStat('stat-auto-active', activeCount);
-        setStat('stat-auto-total', currentAutomations.length);
+    async function stopPairing() {
+      clearInterval(appState.pairingInterval);
+      document.getElementById('pairing-banner').classList.remove('active');
+      await fetch('/cgi-bin/api.cgi?action=permit_stop');
+      fetchStatus();
+    }
 
-        if (currentAutomations.length === 0) {
-          renderEmpty(container, 'No automation rules configured yet. Click "Create Automation" to link buttons, motion sensors, and bots!');
+    async function startBleDiscovery() {
+      const resDiv = document.getElementById('ble-scan-results');
+      resDiv.style.display = 'flex';
+      resDiv.innerHTML = '<span style="font-size:0.75rem; color:var(--text-muted);">Scanning BLE devices (4s)…</span>';
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=ble_scan').then(r => r.json());
+        if (res.success && res.devices && res.devices.length > 0) {
+          resDiv.innerHTML = res.devices.map(d => `
+            <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg); padding:6px 10px; border-radius:6px;">
+              <div>
+                <strong style="font-size:0.8rem;">${escapeHtml(d.name || 'BLE Device')}</strong>
+                <span style="font-size:0.7rem; color:var(--text-subtle); display:block;">${d.mac} (${d.rssi} dBm)</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" onclick="addBleDevice('${d.mac}', '${escapeHtml(d.name || 'BLE Device')}')">+ Add</button>
+            </div>
+          `).join('');
+        } else {
+          resDiv.innerHTML = '<span style="font-size:0.75rem; color:var(--text-muted);">No new Bluetooth devices detected in range.</span>';
+        }
+      } catch (e) {
+        resDiv.innerHTML = '<span style="font-size:0.75rem; color:var(--danger);">Scan failed: ' + e + '</span>';
+      }
+    }
+
+    window.addBleDevice = async function(mac, name) {
+      await fetch('/cgi-bin/api.cgi?action=save_device', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: mac, mac: mac, protocol: 'ble', name: name, type: 'switch' })
+      });
+      closeModal('pair-modal');
+      fetchStatus();
+    }
+
+    function openPairModal() {
+      document.getElementById('ble-scan-results').style.display = 'none';
+      document.getElementById('pair-modal').classList.add('active');
+    }
+
+    window.openRenameModal = function(id, currentName) {
+      document.getElementById('rename-device-id').value = id;
+      document.getElementById('rename-device-input').value = currentName;
+      document.getElementById('rename-modal').classList.add('active');
+    }
+
+    async function submitRename() {
+      const id = document.getElementById('rename-device-id').value;
+      const name = document.getElementById('rename-device-input').value.trim();
+      if (!name) return;
+      await fetch(`/cgi-bin/api.cgi?action=rename_device&id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`);
+      closeModal('rename-modal');
+      fetchStatus();
+    }
+
+    window.deleteDevice = async function(id) {
+      if (!confirm(`Unpair and remove device ${id}?`)) return;
+      await fetch(`/cgi-bin/api.cgi?action=delete_device&id=${encodeURIComponent(id)}`);
+      fetchStatus();
+    }
+
+    function openAddRuleModal() {
+      const trigSel = document.getElementById('rule-trigger-dev');
+      const actSel = document.getElementById('rule-action-dev');
+      const opts = appState.devices.map(d => `<option value="${escapeHtml(d.name || d.id)}">${escapeHtml(d.name || d.id)} (${d.protocol})</option>`).join('');
+      trigSel.innerHTML = opts || '<option value="">No devices available</option>';
+      actSel.innerHTML = opts || '<option value="">No devices available</option>';
+      document.getElementById('rule-modal').classList.add('active');
+    }
+
+    async function submitAddRule() {
+      const name = document.getElementById('rule-name-input').value.trim() || 'Rule ' + Date.now();
+      const trig = document.getElementById('rule-trigger-dev').value;
+      const act = document.getElementById('rule-action-dev').value;
+      const state = document.getElementById('rule-action-state').value;
+      if (!trig || !act) return;
+
+      await fetch('/cgi-bin/api.cgi?action=save_automation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name,
+          enabled: true,
+          trigger: { device: trig, state: 'motion' },
+          action: { device: act, state: state }
+        })
+      });
+      closeModal('rule-modal');
+      fetchStatus();
+    }
+
+    window.toggleAutomationRule = async function(id, enabled) {
+      await fetch(`/cgi-bin/api.cgi?action=toggle_automation&id=${encodeURIComponent(id)}&enabled=${enabled}`);
+    }
+
+    window.deleteAutomationRule = async function(id) {
+      if (!confirm('Delete this automation rule?')) return;
+      await fetch(`/cgi-bin/api.cgi?action=delete_automation&id=${encodeURIComponent(id)}`);
+      fetchStatus();
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('active');
+    }
+
+    function filterDevices(protocol, el) {
+      appState.filter = protocol;
+      el.parentElement.querySelectorAll('button').forEach(b => { b.classList.remove('active'); });
+      el.classList.add('active');
+      renderDevices();
+    }
+
+    function copyMatterCode() {
+      const code = document.getElementById('matter-code-text').textContent;
+      navigator.clipboard.writeText(code).then(() => {
+        const btn = document.getElementById('copy-btn');
+        btn.textContent = '✓ Copied!';
+        setTimeout(() => { btn.textContent = '📋 Copy'; }, 2000);
+      });
+    }
+
+    let networkData = null;
+
+    async function fetchNetwork() {
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=get_network').then(r => r.json());
+        if (res.success && res.network) {
+          networkData = res.network;
+          renderNetworkInfo();
+        }
+      } catch (e) {
+        console.error('Fetch network failed:', e);
+      }
+    }
+
+    function renderNetworkInfo() {
+      if (!networkData) return;
+      const selIface = document.getElementById('net-interface-sel').value;
+      const iface = networkData[selIface] || {};
+
+      document.getElementById('net-proto-sel').value = iface.proto || 'dhcp';
+      document.getElementById('net-ip-input').value = iface.ip || '';
+      document.getElementById('net-mask-input').value = iface.netmask || '255.255.255.0';
+      document.getElementById('net-gw-input').value = iface.gateway || '';
+      document.getElementById('net-dns-input').value = (iface.dns || []).join(' ');
+
+      onNetworkProtoChange();
+
+      const summary = document.getElementById('current-net-summary');
+      if (summary) {
+        summary.textContent = `Current: ${iface.ip || 'Disconnected'} (${(iface.proto || 'dhcp').toUpperCase()}) on ${selIface}`;
+      }
+
+      if (networkData.wwan) {
+        const ssidEl = document.getElementById('current-wifi-ssid');
+        const sigEl = document.getElementById('current-wifi-sig');
+        if (ssidEl) ssidEl.textContent = networkData.wwan.ssid || 'Not connected';
+        if (sigEl) sigEl.textContent = networkData.wwan.signal ? `${networkData.wwan.signal} dBm` : 'No signal';
+      }
+    }
+
+    window.onNetworkInterfaceChange = function() {
+      renderNetworkInfo();
+    };
+
+    window.onNetworkProtoChange = function() {
+      const proto = document.getElementById('net-proto-sel').value;
+      const staticBox = document.getElementById('static-ip-fields');
+      if (staticBox) {
+        staticBox.style.display = (proto === 'static') ? 'grid' : 'none';
+      }
+    };
+
+    window.applyNetworkSettings = async function() {
+      const iface = document.getElementById('net-interface-sel').value;
+      const proto = document.getElementById('net-proto-sel').value;
+      const payload = {
+        interface: iface,
+        proto: proto
+      };
+      if (proto === 'static') {
+        payload.ipaddr = document.getElementById('net-ip-input').value.trim();
+        payload.netmask = document.getElementById('net-mask-input').value.trim();
+        payload.gateway = document.getElementById('net-gw-input').value.trim();
+        payload.dns = document.getElementById('net-dns-input').value.trim();
+        if (!payload.ipaddr) {
+          alert('Please enter an IP address for static mode.');
           return;
         }
+      }
+      if (!confirm(`Apply ${proto.toUpperCase()} settings to ${iface}? If IP changes, you will need to reconnect to the new IP.`)) return;
 
-        container.innerHTML = currentAutomations.map(r => {
-          const isEnabled = r.enabled !== false;
-          const statusBadge = isEnabled
-            ? `<span class="badge badge-online">ENABLED</span>`
-            : `<span class="badge badge-offline">DISABLED</span>`;
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=set_network', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).then(r => r.json());
+        alert(res.message || 'Network configuration applied.');
+        setTimeout(fetchNetwork, 3000);
+      } catch (e) {
+        alert('Error applying network settings: ' + e);
+      }
+    };
 
-          const trig = r.trigger || {};
-          const trigProto = (trig.protocol || 'any').toUpperCase();
-          const trigDev = trig.device_id || trig.device_name || '*';
-          const trigProp = trig.property || 'event';
-          const trigVal = trig.value !== undefined ? ` == ${JSON.stringify(trig.value)}` : '';
-
-          const conds = r.conditions || (r.condition ? [r.condition] : []);
-          const condStr = conds.length > 0
-            ? conds.map(c => `${c.property} ${c.op || '=='} ${JSON.stringify(c.value)}`).join(' AND ')
-            : '';
-
-          const actions = r.actions || [];
-          const actStr = actions.map(a => {
-            let label = '⚡ Action';
-            if (a.type === 'ble_bot') label = '🤖 SwitchBot Bot';
-            else if (a.type === 'zigbee_set') label = '⚡ Zigbee Set';
-            else if (a.type === 'doorbell_chime') label = '🔔 Alexa Chime';
-            else if (a.type === 'mqtt_publish') label = '📡 MQTT Publish';
-            else if (a.type === 'led_flash') label = '💡 LED Flash';
-            const val = a.command || (a.value !== undefined ? a.value : '');
-            return `<span style="display:inline-block; margin-right:8px;"><strong>${label}:</strong> <code>${a.target || a.topic || ''}</code> (${val})</span>`;
-          }).join(' ');
-
-          return `
-            <div class="device-item" style="border-left: 3px solid ${isEnabled ? 'var(--primary)' : 'var(--border)'}; opacity: ${isEnabled ? 1 : 0.75};">
-              <div class="device-info" style="flex:1;">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span class="device-name" style="font-size:0.95rem;">${r.name || r.id}</span>
-                  ${statusBadge}
-                  <code style="font-size:0.75rem; color:var(--text-muted);">${r.id}</code>
-                </div>
-                <div class="device-meta" style="margin-top:6px; display:flex; flex-direction:column; gap:4px; font-size:0.82rem;">
-                  <div><strong>Trigger:</strong> <span class="badge badge-primary">${trigProto}</span> <code>${trigDev}</code> &rarr; ${trigProp}${trigVal}</div>
-                  ${condStr ? `<div><strong>Condition:</strong> <span style="color:var(--warning); font-family:monospace;">${condStr}</span></div>` : ''}
-                  <div><strong>Action:</strong> ${actStr || 'None'}</div>
-                </div>
+    window.scanWifi = async function() {
+      const list = document.getElementById('wifi-scan-list');
+      list.style.display = 'flex';
+      list.innerHTML = '<span style="font-size:0.75rem; color:var(--text-muted);">Scanning 5GHz High &amp; 5GHz Low channels…</span>';
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=wifi_scan').then(r => r.json());
+        if (res.success && res.networks && res.networks.length > 0) {
+          list.innerHTML = res.networks.map(n => {
+            const isHigh = (n.band === '5GHz High' || (n.channel && n.channel >= 100));
+            const badgeBg = isHigh ? 'rgba(59,130,246,0.15)' : 'rgba(16,185,129,0.15)';
+            const badgeColor = isHigh ? '#60a5fa' : '#34d399';
+            const bandLabel = isHigh ? `5G High (Ch ${n.channel || '100+'})` : `5G Low (Ch ${n.channel || '36-64'})`;
+            return `
+            <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg); padding:8px 12px; border-radius:6px; cursor:pointer;" onclick="selectWifiNetwork('${escapeHtml(n.ssid)}', ${n.channel || 0}, '${n.radio || ''}', '${escapeHtml(n.band || '5GHz')}')">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:0.9rem;">📶</span>
+                <strong style="font-size:0.85rem;">${escapeHtml(n.ssid)}</strong>
+                <span class="badge" style="background:${badgeBg}; color:${badgeColor}; font-size:0.7rem;">${bandLabel}</span>
               </div>
-              <div class="actions" style="flex-wrap:wrap; gap:6px;">
-                <button type="button" class="btn btn-outline btn-sm" onclick="testAutomation('${r.id}')" title="Test fire this rule immediately">▶️ Test</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="toggleAutomation('${r.id}', ${!isEnabled})">${isEnabled ? 'Pause' : 'Enable'}</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="editAutomation('${r.id}')">✏️ Edit</button>
-                <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:rgba(239,68,68,0.5);" onclick="deleteAutomation('${r.id}')">🗑️</button>
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span style="font-size:0.75rem; color:var(--text-muted);">${n.signal} dBm</span>
+                <button type="button" class="btn btn-outline btn-sm">Join</button>
               </div>
             </div>
           `;
-        }).join('');
-      } catch (err) {
-        log('Error loading automations: ' + err);
-        renderEmpty(container, `Failed to load automations: ${err}`, 'error');
+          }).join('');
+        } else {
+          list.innerHTML = '<span style="font-size:0.75rem; color:var(--text-muted);">No 5GHz Wi-Fi networks found.</span>';
+        }
+      } catch (e) {
+        list.innerHTML = '<span style="font-size:0.75rem; color:var(--danger);">5GHz Wi-Fi scan failed: ' + e + '</span>';
       }
-    }
+    };
 
-    function openAutomationModal(rule) {
-      const isEdit = !!rule;
-      document.getElementById('modal-auto-title').innerText = isEdit ? '⚡ Edit Automation Rule' : '⚡ Create Local Automation';
-      document.getElementById('modal-auto-id').value = isEdit ? rule.id : ('auto_' + Date.now().toString(36));
-      document.getElementById('modal-auto-name').value = isEdit ? (rule.name || '') : '';
-      document.getElementById('modal-auto-enabled').checked = isEdit ? (rule.enabled !== false) : true;
+    window.selectWifiNetwork = function(ssid, channel, radio, band) {
+      document.getElementById('wifi-join-ssid').value = ssid;
+      document.getElementById('wifi-join-key').value = '';
+      document.getElementById('wifi-join-channel').value = channel || '';
+      document.getElementById('wifi-join-radio').value = radio || '';
 
-      const trig = (rule && rule.trigger) || {};
-      document.getElementById('modal-auto-trig-proto').value = trig.protocol || 'zigbee';
-      document.getElementById('modal-auto-trig-dev').value = trig.device_id || '';
-      document.getElementById('modal-auto-trig-prop').value = trig.property || '';
-      document.getElementById('modal-auto-trig-val').value = trig.value !== undefined ? String(trig.value) : '';
-
-      const cond = (rule && rule.conditions && rule.conditions[0]) || (rule && rule.condition) || {};
-      document.getElementById('modal-auto-cond-prop').value = cond.property || '';
-      document.getElementById('modal-auto-cond-op').value = cond.op || '==';
-      document.getElementById('modal-auto-cond-val').value = cond.value !== undefined ? String(cond.value) : '';
-
-      const act = (rule && rule.actions && rule.actions[0]) || {};
-      document.getElementById('modal-auto-act-type').value = act.type || 'ble_bot';
-      document.getElementById('modal-auto-act-target').value = act.target || act.topic || '';
-      document.getElementById('modal-auto-act-val').value = act.value !== undefined ? String(act.value) : (act.command || 'press');
-
-      openModal('automation-modal');
-    }
-
-    function editAutomation(id) {
-      const rule = currentAutomations.find(r => r.id === id);
-      if (rule) openAutomationModal(rule);
-    }
-
-    async function saveAutomationFromModal() {
-      const id = document.getElementById('modal-auto-id').value.trim() || ('auto_' + Date.now().toString(36));
-      const name = document.getElementById('modal-auto-name').value.trim() || id;
-      const enabled = document.getElementById('modal-auto-enabled').checked;
-
-      const trigProto = document.getElementById('modal-auto-trig-proto').value;
-      const trigDev = document.getElementById('modal-auto-trig-dev').value.trim();
-      const trigProp = document.getElementById('modal-auto-trig-prop').value.trim();
-      let trigVal = document.getElementById('modal-auto-trig-val').value.trim();
-      if (trigVal === 'true') trigVal = true;
-      else if (trigVal === 'false') trigVal = false;
-
-      const trigger = {
-        protocol: trigProto,
-        device_id: trigDev || '*',
-        property: trigProp || 'event'
-      };
-      if (trigVal !== '') trigger.value = trigVal;
-
-      const condProp = document.getElementById('modal-auto-cond-prop').value.trim();
-      const condOp = document.getElementById('modal-auto-cond-op').value;
-      let condVal = document.getElementById('modal-auto-cond-val').value.trim();
-      if (condVal === 'true') condVal = true;
-      else if (condVal === 'false') condVal = false;
-
-      const conditions = [];
-      if (condProp) {
-        conditions.push({
-          property: condProp,
-          op: condOp,
-          value: condVal
-        });
+      const bandBadge = document.getElementById('wifi-join-band-badge');
+      const desc = document.getElementById('wifi-join-desc');
+      if (bandBadge) {
+        const isHigh = (band === '5GHz High' || channel >= 100);
+        bandBadge.textContent = band || '5GHz';
+        bandBadge.style.background = isHigh ? 'rgba(59,130,246,0.15)' : 'rgba(16,185,129,0.15)';
+        bandBadge.style.color = isHigh ? '#60a5fa' : '#34d399';
+      }
+      if (desc) {
+        desc.textContent = `Channel: ${channel || 'Auto'}, Radio: ${radio || 'Auto-select'}`;
       }
 
-      const actType = document.getElementById('modal-auto-act-type').value;
-      const actTarget = document.getElementById('modal-auto-act-target').value.trim();
-      let actVal = document.getElementById('modal-auto-act-val').value.trim();
-      if (actVal === 'true') actVal = true;
-      else if (actVal === 'false') actVal = false;
+      document.getElementById('wifi-connect-box').style.display = 'flex';
+      document.getElementById('wifi-join-key').focus();
+    };
 
-      const action = {
-        type: actType,
-        target: actTarget,
-        value: actVal
-      };
-      if (actType === 'ble_bot') action.command = String(actVal || 'press');
-      if (actType === 'mqtt_publish') {
-        action.topic = actTarget;
-        action.payload = actVal;
-      }
+    window.hideWifiConnect = function() {
+      document.getElementById('wifi-connect-box').style.display = 'none';
+    };
 
-      const rule = {
-        id,
-        name,
-        enabled,
-        trigger,
-        conditions,
-        actions: [action]
-      };
+    window.submitWifiConnect = async function() {
+      const ssid = document.getElementById('wifi-join-ssid').value.trim();
+      const key = document.getElementById('wifi-join-key').value.trim();
+      const channel = document.getElementById('wifi-join-channel').value.trim();
+      const radio = document.getElementById('wifi-join-radio').value.trim();
+      if (!ssid) return;
+      if (!confirm(`Connect Linksys IoT Hub to 5GHz Wi-Fi '${ssid}'?`)) return;
 
-      showToast('Saving automation rule…');
+      const payload = { ssid: ssid, key: key };
+      if (channel) payload.channel = parseInt(channel, 10);
+      if (radio) payload.radio = radio;
+
       try {
-        const res = await fetch('/cgi-bin/api.cgi?action=save_automation', {
+        const res = await fetch('/cgi-bin/api.cgi?action=wifi_connect', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(rule)
-        });
-        const data = await res.json();
-        if (data.success) {
-          showToast('✅ Rule saved successfully!');
-          closeModal('automation-modal');
-          loadAutomations();
-        } else {
-          showToast('❌ Failed: ' + (data.error || 'Unknown error'));
-        }
-      } catch (err) {
-        showToast('❌ Save error: ' + err);
+          body: JSON.stringify(payload)
+        }).then(r => r.json());
+        alert(res.message || 'Connecting to Wi-Fi...');
+        window.hideWifiConnect();
+        setTimeout(fetchNetwork, 5000);
+      } catch (e) {
+        alert('Wi-Fi connection error: ' + e);
       }
-    }
+    };
 
-    async function toggleAutomation(id, newStatus) {
-      showToast((newStatus ? 'Enabling' : 'Pausing') + ' rule…');
+    async function fetchServices() {
       try {
-        const res = await fetch(`/cgi-bin/api.cgi?action=toggle_automation&id=${encodeURIComponent(id)}&enabled=${newStatus}`);
-        const data = await res.json();
-        if (data.success) {
-          showToast(newStatus ? '✅ Rule enabled' : '⏸️ Rule paused');
-          loadAutomations();
-        } else {
-          showToast('❌ Toggle failed: ' + (data.error || 'Unknown error'));
+        const res = await fetch('/cgi-bin/api.cgi?action=get_services').then(r => r.json());
+        if (res.success && res.services) {
+          const s = res.services;
+          if (s.sinricpro) {
+            document.getElementById('sinric-app-key').value = s.sinricpro.app_key || '';
+            document.getElementById('sinric-app-secret').value = s.sinricpro.app_secret || '';
+            const badge = document.getElementById('sinric-status-badge');
+            if (badge) {
+              if (s.sinricpro.running) {
+                badge.className = 'badge badge-online';
+                badge.textContent = '● Connected';
+              } else {
+                badge.className = 'badge badge-warning';
+                badge.textContent = '● Stopped';
+              }
+            }
+          }
+          if (s.home_assistant) {
+            const haToggle = document.getElementById('ha-discovery-toggle');
+            if (haToggle) {
+              haToggle.checked = s.home_assistant.discovery_enabled !== false;
+            }
+          }
         }
-      } catch (err) {
-        showToast('❌ Error: ' + err);
+      } catch (e) {
+        console.error('Fetch services failed:', e);
       }
     }
 
-    async function deleteAutomation(id) {
-      if (!confirm(`Delete automation rule "${id}"? This cannot be undone.`)) return;
-      showToast('Deleting rule…');
+    window.saveServicesConfig = async function() {
+      const key = document.getElementById('sinric-app-key').value.trim();
+      const secret = document.getElementById('sinric-app-secret').value.trim();
+      const enabled = document.getElementById('sinric-enable-toggle').checked;
+      const haDisc = document.getElementById('ha-discovery-toggle').checked;
+
       try {
-        const res = await fetch(`/cgi-bin/api.cgi?action=delete_automation&id=${encodeURIComponent(id)}`);
-        const data = await res.json();
-        if (data.success) {
-          showToast('🗑️ Rule deleted');
-          loadAutomations();
-        } else {
-          showToast('❌ Delete failed: ' + (data.error || 'Unknown error'));
-        }
-      } catch (err) {
-        showToast('❌ Error: ' + err);
+        const res = await fetch('/cgi-bin/api.cgi?action=save_services', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sinric_key: key,
+            sinric_secret: secret,
+            sinric_enabled: enabled,
+            ha_discovery: haDisc
+          })
+        }).then(r => r.json());
+        alert(res.message || 'Services updated.');
+        fetchServices();
+      } catch (e) {
+        alert('Failed to save services: ' + e);
       }
-    }
+    };
 
-    async function testAutomation(id) {
-      showToast(`Testing automation "${id}"…`);
+    async function fetchLogs() {
+      const box = document.getElementById('terminal-logs');
       try {
-        const res = await fetch(`/cgi-bin/api.cgi?action=test_automation&id=${encodeURIComponent(id)}`);
-        const data = await res.json();
-        if (data.success) {
-          showToast('⚡ Automation triggered successfully!');
-        } else {
-          showToast('❌ Test run failed: ' + (data.error || 'Unknown error'));
-        }
-      } catch (err) {
-        showToast('❌ Test error: ' + err);
+        const res = await fetch('/cgi-bin/api.cgi?action=get_logs').then(r => r.json());
+        box.textContent = res.logs?.join('\n') || 'No recent activity logs.';
+      } catch (e) {
+        box.textContent = 'Error loading logs: ' + e;
       }
     }
 
-    // Initial boot
-    const z2mLink = document.getElementById('btn-z2m-link');
-    if (z2mLink) z2mLink.href = 'http://' + window.location.hostname + ':8080';
-    fetchStatus();
-    loadDevices();
-    loadCredentials();
-    loadConfig();
-    loadPairedBle();
-    loadZigbeeDevices();
-    loadAutomations();
-    scanBle();
-    loadEvents();
-    loadBackups();
-    setInterval(fetchStatus, 3000);
+    async function restartService(service) {
+      if (!confirm(`Restart ${service} service?`)) return;
+      await fetch(`/cgi-bin/api.cgi?action=restart_service&service=${service}`);
+      alert(`Restart signal sent to ${service}.`);
+    }
+
+    async function rebootHub() {
+      if (!confirm('Reboot the Linksys IoT Hub? Connection will drop for ~45s.')) return;
+      await fetch('/cgi-bin/api.cgi?action=reboot');
+      alert('Reboot initiated.');
+    }
+
+    function escapeHtml(str) {
+      return (str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      fetchStatus();
+      fetchNetwork();
+      fetchServices();
+      setInterval(fetchStatus, 8000);
+    });
   </script>
 </body>
 </html>

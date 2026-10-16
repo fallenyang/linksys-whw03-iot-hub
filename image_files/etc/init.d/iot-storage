@@ -1,0 +1,69 @@
+#!/bin/sh /etc/rc.common
+# -----------------------------------------------------------------------------
+# Linksys Velop WHW03 V1 IoT Hub - Persistent eMMC Storage Service
+# Mounts the 3.5GB eMMC data partition (/dev/mmcblk0p19) to /data
+# -----------------------------------------------------------------------------
+
+START=15
+STOP=90
+USE_PROCD=1
+
+start_service() {
+    # Strictly for Linksys WHW03 V1 (IPQ4019)
+    [ -b /dev/mmcblk0p19 ] || return 0
+
+    mkdir -p /data
+    if ! grep -q " /data " /proc/mounts; then
+        if ! mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null; then
+            # If not yet formatted as ext4, initialize it automatically with mkfs.ext4
+            if command -v mkfs.ext4 >/dev/null 2>&1; then
+                logger -t iot-storage "Initializing fresh eMMC partition /dev/mmcblk0p19 with ext4..."
+                mkfs.ext4 -F -L iot_data /dev/mmcblk0p19 >/dev/null 2>&1
+                mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null
+            fi
+        fi
+    fi
+
+    if grep -q " /data " /proc/mounts; then
+        mkdir -p /data/opt /data/packages /data/logs \
+                 /data/iot-hub/app /data/iot-hub/firmware /data/iot-hub/site-packages \
+                 /data/iot-hub/bin /data/iot-hub/data /data/iot-hub/src \
+                 /data/iot-hub/www/cgi-bin /data/iot-hub/www/assets
+
+        if [ ! -e /opt ]; then
+            ln -sf /data/opt /opt
+        fi
+
+        # Link python site-packages from eMMC to keep rootfs overlay tiny
+        for py_site in /usr/lib/python3*/site-packages; do
+            if [ -d "$py_site" ] && [ ! -f "$py_site/iot_hub.pth" ]; then
+                echo "/data/iot-hub/site-packages" > "$py_site/iot_hub.pth"
+                echo "/data/iot-hub/src" >> "$py_site/iot_hub.pth"
+                echo "/data/iot-hub/app" >> "$py_site/iot_hub.pth"
+            fi
+        done
+
+        # Ensure symlinks from rootfs to eMMC if files exist in /data/iot-hub
+        if [ -f /data/iot-hub/www/index.html ] && [ ! -L /www/index.html ]; then
+            [ -f /www/index.html ] && rm -f /www/index.html
+            ln -sf /data/iot-hub/www/index.html /www/index.html
+        fi
+        if [ -f /data/iot-hub/www/cgi-bin/api.cgi ] && [ ! -L /www/cgi-bin/api.cgi ]; then
+            [ -f /www/cgi-bin/api.cgi ] && rm -f /www/cgi-bin/api.cgi
+            ln -sf /data/iot-hub/www/cgi-bin/api.cgi /www/cgi-bin/api.cgi
+        fi
+
+        # If decoupled platform bootstrap script exists on eMMC, execute it
+        if [ -f /data/iot-hub/bootstrap.sh ]; then
+            chmod +x /data/iot-hub/bootstrap.sh 2>/dev/null || true
+            logger -t iot-storage "Invoking platform bootstrap: /data/iot-hub/bootstrap.sh..."
+            if ! /data/iot-hub/bootstrap.sh start; then
+                logger -t iot-storage "WARN: Bootstrap script returned non-zero exit code"
+            fi
+        fi
+    fi
+}
+
+stop_service() {
+    sync
+}

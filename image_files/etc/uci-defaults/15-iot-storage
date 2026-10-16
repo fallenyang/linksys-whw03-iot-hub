@@ -1,0 +1,29 @@
+#!/bin/sh
+# -----------------------------------------------------------------------------
+# Linksys IoT Hub - Firstboot eMMC Initialization & Bootstrap Hook
+# Executed on initial firmware flash or after an OpenWrt factory reset.
+# -----------------------------------------------------------------------------
+[ -b /dev/mmcblk0p19 ] || exit 0
+
+mkdir -p /data
+if ! grep -q " /data " /proc/mounts; then
+    if ! mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null; then
+        if command -v mkfs.ext4 >/dev/null 2>&1; then
+            logger -t iot-storage "Initializing fresh eMMC partition /dev/mmcblk0p19 with ext4..."
+            mkfs.ext4 -F -L iot_data /dev/mmcblk0p19 >/dev/null 2>&1
+            mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data
+        fi
+    fi
+fi
+
+# Ensure storage service is enabled in procd
+/etc/init.d/iot-storage enable 2>/dev/null || true
+
+# If decoupled platform bootstrap script exists on eMMC, execute it immediately
+if [ -f /data/iot-hub/bootstrap.sh ]; then
+    chmod +x /data/iot-hub/bootstrap.sh
+    logger -t iot-storage "Running decoupled platform bootstrap after firstboot/reset..."
+    /data/iot-hub/bootstrap.sh start || true
+fi
+
+exit 0

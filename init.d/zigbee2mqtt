@@ -11,7 +11,7 @@ Z2M_RUNNER="/usr/local/bin/run-z2m.sh"
 
 start_service() {
     # Check that /data is mounted and zigbee2mqtt directory exists
-    if ! mountpoint -q /data; then
+    if ! grep -q "[[:space:]]/data[[:space:]]" /proc/mounts; then
         logger -t zigbee2mqtt "Cannot start: /data storage partition is not mounted"
         return 1
     fi
@@ -22,9 +22,9 @@ start_service() {
 
     # Ensure virtual filesystems and DNS are bound into chroot
     mkdir -p "$CHROOT_DIR/dev" "$CHROOT_DIR/proc" "$CHROOT_DIR/sys"
-    mountpoint -q "$CHROOT_DIR/dev" || mount --bind /dev "$CHROOT_DIR/dev"
-    mountpoint -q "$CHROOT_DIR/proc" || mount --bind /proc "$CHROOT_DIR/proc"
-    mountpoint -q "$CHROOT_DIR/sys" || mount --bind /sys "$CHROOT_DIR/sys"
+    grep -q "[[:space:]]$CHROOT_DIR/dev[[:space:]]" /proc/mounts || mount --bind /dev "$CHROOT_DIR/dev"
+    grep -q "[[:space:]]$CHROOT_DIR/proc[[:space:]]" /proc/mounts || mount --bind /proc "$CHROOT_DIR/proc"
+    grep -q "[[:space:]]$CHROOT_DIR/sys[[:space:]]" /proc/mounts || mount --bind /sys "$CHROOT_DIR/sys"
     cp /etc/resolv.conf "$CHROOT_DIR/etc/resolv.conf" 2>/dev/null || true
 
     # Wait for ezsp_spi_bridge port 8888 and Mosquitto port 1883

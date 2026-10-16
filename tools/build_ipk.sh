@@ -78,12 +78,27 @@ chmod 644 "$DATA_DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl"
 
 cp "$REPO_DIR/sinric_bridge/config.json.example" "$DATA_DIR/etc/sinric_config.json.example"
 
-# Web GUI
+# Web GUI & Offline Assets
+mkdir -p "$DATA_DIR/www/assets"
 cp "$REPO_DIR/web/index.html" "$DATA_DIR/www/"
 chmod 644 "$DATA_DIR/www/index.html"
+if [ -d "$REPO_DIR/web/assets" ]; then
+    cp -r "$REPO_DIR/web/assets/"* "$DATA_DIR/www/assets/" 2>/dev/null || true
+fi
 
 cp "$REPO_DIR/web/cgi-bin/api.cgi" "$DATA_DIR/www/cgi-bin/"
 chmod 755 "$DATA_DIR/www/cgi-bin/api.cgi"
+
+# Unified Python Modules
+mkdir -p "$DATA_DIR/usr/lib/python3/dist-packages"
+cp "$REPO_DIR/src/config_manager.py" "$DATA_DIR/usr/lib/python3/dist-packages/"
+chmod 644 "$DATA_DIR/usr/lib/python3/dist-packages/config_manager.py"
+
+# Bootstrap Handler
+mkdir -p "$DATA_DIR/data/iot-hub"
+cp "$REPO_DIR/tools/bootstrap.sh" "$DATA_DIR/data/iot-hub/bootstrap.sh"
+chmod 755 "$DATA_DIR/data/iot-hub/bootstrap.sh"
+ln -sf /data/iot-hub/bootstrap.sh "$DATA_DIR/usr/sbin/hub-bootstrap"
 
 # Control metadata
 cat << 'EOF' > "$CTRL_DIR/control"
@@ -93,8 +108,8 @@ Architecture: arm_cortex-a7_neon-vfpv4
 Maintainer: Andy <fallenyang>
 Section: utils
 Priority: optional
-Depends: kmod-spi-dev, kmod-bluetooth, kmod-hci-uart, bluez-daemon, uhttpd, python3, python3-pip, python3-websockets, python3-asyncio, python3-sqlite3, python3-openssl
-Description: Linksys Velop WHW03 IoT Hub (Zigbee EZSP v8 & SwitchBot BLE)
+Depends: kmod-spi-dev, kmod-bluetooth, kmod-hci-uart, bluez-daemon, python3, python3-pip, python3-websockets, python3-asyncio, python3-sqlite3, python3-openssl
+Description: Linksys Velop WHW03 IoT Hub (Zigbee EZSP v8, SwitchBot BLE & Matter Bridge)
 EOF
 
 cat << 'EOF' > "$CTRL_DIR/postinst"
@@ -108,24 +123,21 @@ case "$BOARD_ID" in
         exit 1
         ;;
 esac
-/etc/init.d/iot-storage enable
+
+/etc/init.d/iot-storage enable 2>/dev/null || true
 /etc/init.d/iot-storage start 2>/dev/null || true
-mkdir -p /etc/crontabs /data/backup
-if ! grep -q 'hub_ctl backup' /etc/crontabs/root 2>/dev/null; then
-    echo '0 3 * * * /usr/sbin/hub_ctl backup >/dev/null 2>&1' >> /etc/crontabs/root
+
+if [ -x /data/iot-hub/bootstrap.sh ]; then
+    /data/iot-hub/bootstrap.sh start || true
+else
+    /etc/init.d/mosquitto enable 2>/dev/null || true
+    /etc/init.d/mosquitto start 2>/dev/null || true
+    /etc/init.d/csr8811 enable 2>/dev/null || true
+    /etc/init.d/ezsp-bridge enable 2>/dev/null || true
+    /etc/init.d/matterbridge enable 2>/dev/null || true
+    /etc/init.d/csr8811 start 2>/dev/null || true
+    /etc/init.d/ezsp-bridge start 2>/dev/null || true
 fi
-/etc/init.d/cron enable 2>/dev/null || true
-/etc/init.d/cron restart 2>/dev/null || true
-/etc/init.d/mosquitto enable 2>/dev/null || true
-/etc/init.d/mosquitto start 2>/dev/null || true
-/etc/init.d/csr8811 enable
-/etc/init.d/ezsp-bridge enable
-/etc/init.d/sinric-bridge enable
-/etc/init.d/ble-bridge enable
-/etc/init.d/uhttpd enable 2>/dev/null || true
-/etc/init.d/csr8811 start 2>/dev/null || true
-/etc/init.d/ezsp-bridge start 2>/dev/null || true
-/etc/init.d/sinric-bridge start 2>/dev/null || true
 exit 0
 EOF
 chmod 755 "$CTRL_DIR/postinst"

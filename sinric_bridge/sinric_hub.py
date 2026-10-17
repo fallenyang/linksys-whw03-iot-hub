@@ -978,7 +978,75 @@ class LocalMQTTClient:
                     dev_name = parts[1]
                     clean_id = dev_name.lower().replace("0x", "").replace(":", "")
 
-                    # 1. Forward telemetry / clicks to matching Sinric Pro virtual devices
+                    # 1. Check for button action in payload
+                    raw_action = data.get("action")
+                    if raw_action:
+                        act = str(raw_action).lower().strip()
+                        click_map = {
+                            "single": ("singlePress", "Single Click"),
+                            "1": ("singlePress", "Single Click"),
+                            "double": ("doublePress", "Double Click"),
+                            "2": ("doublePress", "Double Click"),
+                            "hold": ("longPress", "Long Press"),
+                            "long": ("longPress", "Long Press"),
+                            "release": ("longPress", "Long Press"),
+                            "3": ("longPress", "Long Press"),
+                        }
+                        click_val, click_label = click_map.get(
+                            act, ("singlePress", "Single Click")
+                        )
+
+                        # Match friendly name from devices if registered
+                        display_name = dev_name
+                        target_sinric_id = None
+                        for dev in self.hub.devices or []:
+                            dev_n = str(dev.get("name", "")).lower()
+                            dev_ieee = (
+                                str(dev.get("ieee", dev.get("mac", "")))
+                                .lower()
+                                .replace(":", "")
+                                .replace("0x", "")
+                            )
+                            if (
+                                dev_name.lower() in (dev_n, dev_ieee)
+                                or clean_id == dev_ieee
+                            ):
+                                display_name = dev.get("name", dev_name)
+                                target_sinric_id = dev.get("sinric_id")
+                                break
+
+                        # Always log button events to hub event logger (WebUI / SQLite)
+                        if getattr(self.hub, "event_logger", None):
+                            self.hub.event_logger.log(
+                                device_name=display_name,
+                                device_id=clean_id,
+                                protocol="zigbee",
+                                event_type="smart_button",
+                                title=f"Smart Button ({click_label})",
+                                detail=f"Physical {click_label.lower()} detected on '{display_name}' ({dev_name}).",
+                                icon="🔘",
+                                status="success",
+                                metadata={
+                                    "click_type": click_val,
+                                    "action": act,
+                                    "raw_data": data,
+                                },
+                            )
+
+                        # Forward to Sinric Pro cloud if mapped
+                        if target_sinric_id and loop and loop.is_running():
+                            asyncio.run_coroutine_threadsafe(
+                                    self.hub.send_sensor_event(
+                                        target_sinric_id,
+                                        "setSmartButtonState",
+                                        {"state": click_val},
+                                        device_name=display_name,
+                                        protocol="zigbee",
+                                    ),
+                                    loop,
+                                )
+
+                    # 2. Forward sensor telemetry to matching Sinric Pro virtual devices
                     for dev in self.hub.devices or []:
                         dev_n = str(dev.get("name", "")).lower()
                         dev_ieee = (
@@ -994,31 +1062,6 @@ class LocalMQTTClient:
                             sinric_id = dev.get("sinric_id")
                             if not sinric_id:
                                 continue
-
-                            # Handle button action
-                            if "action" in data:
-                                act = str(data["action"]).lower()
-                                click_map = {
-                                    "single": "singlePress",
-                                    "1": "singlePress",
-                                    "double": "doublePress",
-                                    "2": "doublePress",
-                                    "hold": "longPress",
-                                    "release": "longPress",
-                                    "3": "longPress",
-                                }
-                                click_val = click_map.get(act, "singlePress")
-                                if loop and loop.is_running():
-                                    asyncio.run_coroutine_threadsafe(
-                                        self.hub.send_sensor_event(
-                                            sinric_id,
-                                            "setSmartButtonState",
-                                            {"state": click_val},
-                                            device_name=dev.get("name", dev_name),
-                                            protocol="zigbee",
-                                        ),
-                                        loop,
-                                    )
 
                             # Handle motion / occupancy
                             if "occupancy" in data:
@@ -1051,7 +1094,7 @@ class LocalMQTTClient:
                                     )
 
                             # Handle power state report
-                            if "state" in data and "action" not in data:
+                            if "state" in data and not raw_action:
                                 st = str(data["state"]).upper() == "ON"
                                 if loop and loop.is_running():
                                     asyncio.run_coroutine_threadsafe(
@@ -1065,15 +1108,15 @@ class LocalMQTTClient:
                                         loop,
                                     )
 
-                    # 2. Evaluate local automations
+                    # 3. Evaluate local automations
                     evt_ctx = {
                         "protocol": "zigbee",
                         "device_id": dev_name,
                         "device_name": dev_name,
-                        "event_type": "zigbee2mqtt",
-                        "property": "action" if "action" in data else "state",
-                        "value": data.get("action", data.get("state")),
-                        "action": data.get("action"),
+                        "event_type": "smart_button" if raw_action else "zigbee2mqtt",
+                        "property": "action" if raw_action else ("state" if "state" in data else "telemetry"),
+                        "value": raw_action or data.get("state"),
+                        "action": raw_action,
                         "state": data.get("state"),
                         "raw_data": data,
                     }
@@ -2310,7 +2353,9 @@ class SinricHubBridge:
                 os.unlink(IPC_SOCKET_PATH)
             except OSError:
                 pass
-        await asyncio.start_unix_server(self.handle_ipc_client, path=IPC_SOCKET_PATH)
+        self._ipc_server = await asyncio.start_unix_server(
+            self.handle_ipc_client, path=IPC_SOCKET_PATH
+        )
         try:
             os.chmod(IPC_SOCKET_PATH, 0o666)
         except OSError:

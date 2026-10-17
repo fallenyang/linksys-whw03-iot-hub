@@ -1717,14 +1717,15 @@ class SinricHubBridge:
                             TypeError,
                             KeyError,
                             AttributeError,
+                            IndexError,
                         ) as bp_err:
                             logger.debug(f"[BLE Monitor] BleParser exception: {bp_err}")
 
-                    if pkt[1] == 0x3E and len(pkt) > 4 and pkt[3] == 0x02:
+                    if len(pkt) > 4 and pkt[1] == 0x3E and pkt[3] == 0x02:
                         num = pkt[4]
                         idx = 5
                         for _ in range(num):
-                            if idx + 8 > len(pkt):
+                            if idx + 9 > len(pkt):
                                 break
                             _evt_type, _addr_type = pkt[idx], pkt[idx + 1]
                             addr_bytes = pkt[idx + 2 : idx + 8]
@@ -1732,6 +1733,8 @@ class SinricHubBridge:
                             idx += 8
                             dlen = pkt[idx]
                             idx += 1
+                            if idx + dlen > len(pkt):
+                                break
                             payload = pkt[idx : idx + dlen]
                             idx += dlen
                             rssi = (

@@ -25,11 +25,12 @@ ensure_data_mount() {
         mkdir -p /data
         if [ -b /dev/mmcblk0p19 ]; then
             log "Mounting eMMC persistent storage /dev/mmcblk0p19 -> /data..."
-            if ! mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null; then
+            fsck.ext4 -p /dev/mmcblk0p19 >/dev/null 2>&1 || true
+            if ! mount -t ext4 -o rw,noatime,errors=continue /dev/mmcblk0p19 /data 2>/dev/null; then
                 if command -v mkfs.ext4 >/dev/null 2>&1; then
                     log "Initializing unformatted eMMC partition /dev/mmcblk0p19 with ext4..."
                     mkfs.ext4 -F -L iot_data /dev/mmcblk0p19 >/dev/null 2>&1
-                    mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data
+                    mount -t ext4 -o rw,noatime,errors=continue /dev/mmcblk0p19 /data
                 fi
             fi
         fi

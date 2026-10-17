@@ -3,8 +3,18 @@ name: Build OpenWrt IoT Hub Firmware & Assets
 on:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+      - 'LICENSE'
   pull_request:
     branches: [ "main" ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.gitignore'
+      - 'LICENSE'
   workflow_dispatch:
 
 jobs:
@@ -48,18 +58,30 @@ jobs:
           path: build/packages/*
 
   build-openwrt-imagebuilder:
-    name: Assemble Linksys WHW03 Base Firmware (Nginx + eMMC Mount + Factory Reset Protection)
+    name: Assemble Linksys WHW03 Base Firmware (uHTTPd + eMMC Mount + Factory Reset Protection)
     runs-on: ubuntu-latest
     needs: build-bridge-binary
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Download Bridge Binaries Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-binaries
+          path: downloaded-binaries
+
       - name: Prepare Base Firmware Rootfs Overlay
         run: |
-          mkdir -p files
+          mkdir -p files/usr/sbin
           cp -rf image_files/* files/
-          chmod +x files/etc/init.d/iot-storage files/etc/uci-defaults/15-iot-storage
+          cp -f downloaded-binaries/ezsp_spi_bridge files/usr/sbin/
+          cp -f downloaded-binaries/em3581_btl_tool files/usr/sbin/
+          cp -f tools/hub_ctl files/usr/sbin/
+          cp -f tools/ble_ctl.py files/usr/sbin/ble_ctl
+          cp -f tools/ezsp-spi-flash files/usr/sbin/
+          ln -sf ble_ctl files/usr/sbin/switchbot_ctl
+          find files/usr/sbin files/etc/init.d files/etc/uci-defaults files/www/cgi-bin -type f -exec chmod +x {} +
 
       - name: Download OpenWrt ImageBuilder for IPQ40xx
         run: |
@@ -73,7 +95,7 @@ jobs:
         run: |
           cd ib-dir
           make image PROFILE="linksys_whw03" \
-            PACKAGES="nginx-ssl uwsgi uwsgi-cgi-plugin bluez-daemon bluez-utils bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev kmod-fs-ext4 e2fsprogs mosquitto-ssl mosquitto-client-ssl odhcp6c odhcpd-ipv6only python3 python3-pip python3-websockets python3-asyncio python3-sqlite3 python3-openssl -uhttpd -ppp -ppp-mod-pppoe -firewall4 -nftables-json" \
+            PACKAGES="uhttpd bluez-daemon bluez-utils bluez-utils-extra gpiod-tools kmod-bluetooth kmod-hci-uart kmod-spi-dev kmod-fs-ext4 e2fsprogs mosquitto-ssl mosquitto-client-ssl odhcp6c odhcpd-ipv6only python3 python3-pip python3-websockets python3-asyncio python3-sqlite3 python3-openssl iwinfo -ppp -ppp-mod-pppoe -firewall4 -nftables-json" \
             FILES="../files"
 
       - name: Archive Base Firmware Artifacts

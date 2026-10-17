@@ -7,11 +7,12 @@
 
 mkdir -p /data
 if ! grep -q " /data " /proc/mounts; then
-    if ! mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data 2>/dev/null; then
+    fsck.ext4 -p /dev/mmcblk0p19 >/dev/null 2>&1 || true
+    if ! mount -t ext4 -o rw,noatime,errors=continue /dev/mmcblk0p19 /data 2>/dev/null; then
         if command -v mkfs.ext4 >/dev/null 2>&1; then
             logger -t iot-storage "Initializing fresh eMMC partition /dev/mmcblk0p19 with ext4..."
             mkfs.ext4 -F -L iot_data /dev/mmcblk0p19 >/dev/null 2>&1
-            mount -t ext4 -o rw,noatime /dev/mmcblk0p19 /data
+            mount -t ext4 -o rw,noatime,errors=continue /dev/mmcblk0p19 /data
         fi
     fi
 fi

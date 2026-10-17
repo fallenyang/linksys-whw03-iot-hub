@@ -175,12 +175,11 @@ The tool drives nRESET and nWAKE pins, synchronizes with the Ember bootloader vi
 
 ## 6. Web Server Architecture & REST API
 
-### Nginx High-Performance Reverse Proxy
-The base image uses Nginx with `uwsgi-cgi` in place of `uhttpd`:
-- **Static Assets:** Cached in-memory with gzip compression.
-- **CGI Execution:** Routed through `uwsgi` UNIX sockets for `/cgi-bin/api.cgi`.
-- **Matterbridge Proxy:** Reverse proxies WebSocket and HTTP traffic to internal Node.js runtime on port `8283`.
-- **Zigbee2MQTT Proxy:** Reverse proxies WebSocket and frontend dashboard on port `8080`.
+### uHTTPd Lightweight Application Server
+The base image utilizes OpenWrt's native, asynchronous C web server `uhttpd` for maximum reliability and minimal memory footprint (< 1 MB RAM):
+- **Zero Socket Latency:** Directly executes `/cgi-bin/api.cgi` via standard POSIX CGI environment.
+- **Static Assets:** Serves dashboard HTML and local QR code generator without external runtime dependencies.
+- **Multi-Stack Access:** Binds to `0.0.0.0:80` and `[::]:80` across both wired `br-lan` and wireless `wlan-5gh` interfaces.
 
 ### REST API Protocol (`/cgi-bin/api.cgi`)
 
@@ -269,19 +268,22 @@ The base firmware is constructed using the OpenWrt ImageBuilder for `ipq40xx/gen
 - **Device Profile:** `linksys_whw03`
 - **Package Manifest:**
   ```make
-  PACKAGES="nginx-ssl uwsgi uwsgi-cgi-plugin bluez-daemon bluez-utils \
-            bluez-utils-extra kmod-bluetooth kmod-hci-uart kmod-spi-dev \
-            kmod-fs-ext4 e2fsprogs mosquitto-ssl mosquitto-client-ssl \
-            odhcp6c odhcpd-ipv6only python3 python3-pip python3-websockets \
-            python3-asyncio python3-sqlite3 python3-openssl \
-            -uhttpd -ppp -ppp-mod-pppoe -firewall4 -nftables-json"
+  PACKAGES="uhttpd bluez-daemon bluez-utils bluez-utils-extra gpiod-tools \
+            kmod-bluetooth kmod-hci-uart kmod-spi-dev kmod-fs-ext4 e2fsprogs \
+            mosquitto-ssl mosquitto-client-ssl odhcp6c odhcpd-ipv6only \
+            python3 python3-pip python3-websockets python3-asyncio \
+            python3-sqlite3 python3-openssl iwinfo \
+            -ppp -ppp-mod-pppoe -firewall4 -nftables-json"
   ```
 - **Rootfs Overlay Injection (`FILES="image_files"`):**
   - `/etc/config/network`: Bridges `lan` + `wan` into `br-lan`, adds `lan6` and `wwan6`.
   - `/etc/config/wireless`: Puts `radio1` in disabled state, sets `wlan-5gh` and `wlan-5gl` netdevs.
+  - `/etc/config/dropbear`: Pre-configures SSH password and root authentication.
+  - `/etc/config/uhttpd`: Binds web server to port 80 and `/cgi-bin/`.
+  - `/etc/psr_v1/`: Hardware PSKey RF calibration for Qualcomm CSR8811 BLE.
   - `/etc/sysctl.d/99-iot-hub.conf`: Configures `accept_ra = 2`, dirty ratio writeback limits.
-  - `/etc/nginx/`: Configures reverse proxies and uwsgi CGI handlers.
   - `/etc/uci-defaults/15-iot-storage`: Firstboot eMMC formatting and bootstrap hook.
+  - `/www/`: Embedded default WebGUI and REST API.
 
 ---
 

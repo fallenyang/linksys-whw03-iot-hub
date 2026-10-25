@@ -1,21 +1,10 @@
 name: Build OpenWrt IoT Hub Firmware & Assets
 
 on:
-  push:
-    branches: [ "main" ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - 'LICENSE'
-  pull_request:
-    branches: [ "main" ]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
-      - 'LICENSE'
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
 
 jobs:
   build-bridge-binary:
@@ -50,12 +39,14 @@ jobs:
           path: |
             build/ezsp_spi_bridge
             build/em3581_btl_tool
+          retention-days: 3
 
       - name: Upload Standalone Packages (apk & ipk) Artifact
         uses: actions/upload-artifact@v4
         with:
           name: openwrt-packages-apk-and-ipk
           path: build/packages/*
+          retention-days: 3
 
   build-openwrt-imagebuilder:
     name: Assemble Linksys WHW03 Base Firmware (uHTTPd + eMMC Mount + Factory Reset Protection)
@@ -105,3 +96,4 @@ jobs:
           path: |
             ib-dir/bin/targets/ipq40xx/generic/*linksys_whw03*
             firmware/NCP_SPI_EM3581_678.ebl
+          retention-days: 3

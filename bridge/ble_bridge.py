@@ -41,8 +41,12 @@ try:
 except ImportError:
     MQTT_AVAILABLE = False
 
-from bridge.hub_core import SQLITE_DB_PATH, DeviceEventLogger
-from bridge.theengs_decoder import TheengsDecoderWrapper
+try:
+    from bridge.hub_core import SQLITE_DB_PATH, DeviceEventLogger
+    from bridge.theengs_decoder import TheengsDecoderWrapper
+except ModuleNotFoundError:
+    from hub_core import SQLITE_DB_PATH, DeviceEventLogger
+    from theengs_decoder import TheengsDecoderWrapper
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("BLEBridge")

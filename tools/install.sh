@@ -83,7 +83,7 @@ if grep -q " /data " /proc/mounts; then
     chmod +x /data/iot-hub/bootstrap.sh 2>/dev/null || true
 
     # Binaries
-    for bin in ezsp_spi_bridge em3581_btl_tool hub_ctl ble_ctl switchbot_ctl ezsp-spi-flash; do
+    for bin in ezsp_spi_bridge em3581_btl_tool theengs_decoder hub_ctl ble_ctl switchbot_ctl ezsp-spi-flash; do
         if [ -f "$DIR/build/$bin" ]; then
             cp -f "$DIR/build/$bin" /data/iot-hub/bin/
         elif [ -f "$DIR/tools/$bin" ]; then
@@ -94,14 +94,19 @@ if grep -q " /data " /proc/mounts; then
         [ -f "/data/iot-hub/bin/$bin" ] && chmod +x "/data/iot-hub/bin/$bin" 2>/dev/null || true
     done
     ln -sf ble_ctl /data/iot-hub/bin/switchbot_ctl 2>/dev/null || true
+    [ -f "$DIR/build/libtheengs_decoder.so" ] && cp -f "$DIR/build/libtheengs_decoder.so" /data/iot-hub/bin/ && ln -sf /data/iot-hub/bin/libtheengs_decoder.so /usr/lib/ 2>/dev/null || true
 
     # Init scripts
-    for svc in csr8811 ezsp-bridge sinric-bridge ble-bridge matterbridge zigbee2mqtt iot-storage; do
+    for svc in csr8811 ezsp-bridge hub-core ble-bridge sinric-bridge matterbridge zigbee2mqtt iot-storage; do
         [ -f "$DIR/init.d/$svc" ] && cp -f "$DIR/init.d/$svc" /data/iot-hub/init.d/
         [ -f "/data/iot-hub/init.d/$svc" ] && chmod +x "/data/iot-hub/init.d/$svc" 2>/dev/null || true
     done
 
     # Python apps and core sources
+    [ -f "$DIR/bridge/hub_core.py" ] && cp -f "$DIR/bridge/hub_core.py" /data/iot-hub/app/
+    [ -f "$DIR/bridge/ble_bridge.py" ] && cp -f "$DIR/bridge/ble_bridge.py" /data/iot-hub/app/
+    [ -f "$DIR/bridge/theengs_decoder.py" ] && cp -f "$DIR/bridge/theengs_decoder.py" /data/iot-hub/app/
+    [ -f "$DIR/services/sinric_service.py" ] && cp -f "$DIR/services/sinric_service.py" /data/iot-hub/app/
     [ -f "$DIR/sinric_bridge/sinric_hub.py" ] && cp -f "$DIR/sinric_bridge/sinric_hub.py" /data/iot-hub/app/
     [ -f "$DIR/sinric_bridge/zigbee_bridge.py" ] && cp -f "$DIR/sinric_bridge/zigbee_bridge.py" /data/iot-hub/app/
     [ -f "$DIR/src/zigbee_coordinator.py" ] && cp -f "$DIR/src/zigbee_coordinator.py" /data/iot-hub/app/
@@ -140,14 +145,17 @@ echo "==> Enabling services in procd..."
 /etc/init.d/mosquitto enable 2>/dev/null || true
 /etc/init.d/csr8811 enable
 /etc/init.d/ezsp-bridge enable
-/etc/init.d/sinric-bridge enable
+/etc/init.d/hub-core enable
 /etc/init.d/ble-bridge enable
+/etc/init.d/sinric-bridge enable
 /etc/init.d/uhttpd enable 2>/dev/null || true
 
-echo "==> Starting Mosquitto, CSR8811 Bluetooth & EZSP Bridge..."
+echo "==> Starting Mosquitto, Bluetooth, Zigbee & Hub Core daemons..."
 /etc/init.d/mosquitto start 2>/dev/null || true
 /etc/init.d/csr8811 start 2>/dev/null || true
 /etc/init.d/ezsp-bridge start 2>/dev/null || true
+/etc/init.d/hub-core start 2>/dev/null || true
+/etc/init.d/ble-bridge start 2>/dev/null || true
 /etc/init.d/sinric-bridge start 2>/dev/null || true
 
 echo "=========================================================="

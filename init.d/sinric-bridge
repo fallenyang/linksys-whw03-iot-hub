@@ -1,17 +1,21 @@
 #!/bin/sh /etc/rc.common
 # procd service script for Sinric Pro Cloud Bridge on Linksys WHW03
 
-START=96
+START=97
 STOP=10
 USE_PROCD=1
 
 PROG=/usr/bin/python3
-SCRIPT=/data/iot-hub/app/sinric_hub.py
+SCRIPT=/data/iot-hub/app/sinric_service.py
+[ -f "$SCRIPT" ] || SCRIPT=/data/iot-hub/app/sinric_hub.py
+[ -f "$SCRIPT" ] || SCRIPT=/root/sinric_service.py
 [ -f "$SCRIPT" ] || SCRIPT=/root/sinric_hub.py
-CONFIG=/etc/sinric_config.json
+CONFIG=/data/iot-hub/data/config.json
+[ -f "$CONFIG" ] || CONFIG=/etc/sinric_config.json
 
 start_service() {
     [ -f "$CONFIG" ] || return 1
+    [ -f "$SCRIPT" ] || return 1
 
     procd_open_instance
     procd_set_param command "$PROG" "$SCRIPT"
@@ -23,8 +27,7 @@ start_service() {
 }
 
 stop_service() {
-    # Specifically target only sinric_hub daemon; never kill other python3 tools or hub_ctl
-    for pid in $(pgrep -f "sinric_hub\.py"); do
+    for pid in $(pgrep -f "(sinric_service|sinric_hub)\.py"); do
         [ "$pid" != "$$" ] && kill -15 "$pid" 2>/dev/null || true
     done
 }

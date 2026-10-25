@@ -64,11 +64,20 @@ chmod 755 "$DATA_DIR/usr/sbin/ezsp-spi-flash"
 cp "$REPO_DIR/init.d/ezsp-bridge" "$DATA_DIR/etc/init.d/"
 chmod 755 "$DATA_DIR/etc/init.d/ezsp-bridge"
 
-cp "$REPO_DIR/init.d/sinric-bridge" "$DATA_DIR/etc/init.d/"
-chmod 755 "$DATA_DIR/etc/init.d/sinric-bridge"
+cp "$REPO_DIR/init.d/hub-core" "$DATA_DIR/etc/init.d/"
+chmod 755 "$DATA_DIR/etc/init.d/hub-core"
 
 cp "$REPO_DIR/init.d/ble-bridge" "$DATA_DIR/etc/init.d/"
 chmod 755 "$DATA_DIR/etc/init.d/ble-bridge"
+
+cp "$REPO_DIR/init.d/sinric-bridge" "$DATA_DIR/etc/init.d/"
+chmod 755 "$DATA_DIR/etc/init.d/sinric-bridge"
+
+cp "$REPO_DIR/init.d/matterbridge" "$DATA_DIR/etc/init.d/"
+chmod 755 "$DATA_DIR/etc/init.d/matterbridge"
+
+cp "$REPO_DIR/init.d/zigbee2mqtt" "$DATA_DIR/etc/init.d/"
+chmod 755 "$DATA_DIR/etc/init.d/zigbee2mqtt"
 
 cp "$REPO_DIR/init.d/csr8811" "$DATA_DIR/etc/init.d/"
 chmod 755 "$DATA_DIR/etc/init.d/csr8811"
@@ -82,8 +91,23 @@ cp "$REPO_DIR/tools/wps_button_handler.sh" "$DATA_DIR/etc/rc.wps/10-iot-wps"
 chmod 755 "$DATA_DIR/etc/rc.wps/10-iot-wps"
 
 # Python daemons & firmware
+cp "$REPO_DIR/bridge/hub_core.py" "$DATA_DIR/root/"
+chmod 755 "$DATA_DIR/root/hub_core.py"
+
+cp "$REPO_DIR/bridge/ble_bridge.py" "$DATA_DIR/root/"
+chmod 755 "$DATA_DIR/root/ble_bridge.py"
+
+cp "$REPO_DIR/bridge/theengs_decoder.py" "$DATA_DIR/root/"
+chmod 644 "$DATA_DIR/root/theengs_decoder.py"
+
+cp "$REPO_DIR/services/sinric_service.py" "$DATA_DIR/root/"
+chmod 755 "$DATA_DIR/root/sinric_service.py"
+
 cp "$REPO_DIR/sinric_bridge/sinric_hub.py" "$DATA_DIR/root/"
 chmod 755 "$DATA_DIR/root/sinric_hub.py"
+
+cp "$REPO_DIR/sinric_bridge/theengs_decoder.py" "$DATA_DIR/root/"
+chmod 644 "$DATA_DIR/root/theengs_decoder.py"
 
 cp "$REPO_DIR/sinric_bridge/zigbee_bridge.py" "$DATA_DIR/root/"
 chmod 755 "$DATA_DIR/root/zigbee_bridge.py"
@@ -97,15 +121,20 @@ chmod 644 "$DATA_DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl"
 cp "$REPO_DIR/sinric_bridge/config.json.example" "$DATA_DIR/etc/sinric_config.json.example"
 
 # Web GUI & Offline Assets
-mkdir -p "$DATA_DIR/www/assets"
+mkdir -p "$DATA_DIR/www/assets" "$DATA_DIR/data/iot-hub/www/assets" "$DATA_DIR/data/iot-hub/www/cgi-bin"
 cp "$REPO_DIR/web/index.html" "$DATA_DIR/www/"
 chmod 644 "$DATA_DIR/www/index.html"
+cp "$REPO_DIR/web/index.html" "$DATA_DIR/data/iot-hub/www/"
+chmod 644 "$DATA_DIR/data/iot-hub/www/index.html"
 if [ -d "$REPO_DIR/web/assets" ]; then
     cp -r "$REPO_DIR/web/assets/"* "$DATA_DIR/www/assets/" 2>/dev/null || true
+    cp -r "$REPO_DIR/web/assets/"* "$DATA_DIR/data/iot-hub/www/assets/" 2>/dev/null || true
 fi
 
 cp "$REPO_DIR/web/cgi-bin/api.cgi" "$DATA_DIR/www/cgi-bin/"
 chmod 755 "$DATA_DIR/www/cgi-bin/api.cgi"
+cp "$REPO_DIR/web/cgi-bin/api.cgi" "$DATA_DIR/data/iot-hub/www/cgi-bin/"
+chmod 755 "$DATA_DIR/data/iot-hub/www/cgi-bin/api.cgi"
 
 # Unified Python Modules
 mkdir -p "$DATA_DIR/usr/lib/python3/dist-packages"
@@ -228,6 +257,9 @@ ln -sf ble_ctl "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/switchbot_ctl"
 mv "$BUNDLE_TMP/linksys-iot-hub/ezsp-spi-flash" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
 
 cp -a "$REPO_DIR/init.d/"* "$BUNDLE_TMP/linksys-iot-hub/etc/init.d/"
+cp -a "$REPO_DIR/bridge/hub_core.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
+cp -a "$REPO_DIR/bridge/ble_bridge.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
+cp -a "$REPO_DIR/services/sinric_service.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/sinric_bridge/sinric_hub.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/sinric_bridge/theengs_decoder.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/sinric_bridge/zigbee_bridge.py" "$BUNDLE_TMP/linksys-iot-hub/root/"

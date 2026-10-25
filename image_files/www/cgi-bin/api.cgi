@@ -714,7 +714,9 @@ def get_services_status() -> dict:
         except OSError:
             return False
 
-    sinric_running = is_proc_matched("sinric_hub.py")
+    sinric_running = is_proc_matched("sinric_hub.py") or is_proc_matched("sinric_service.py")
+    hub_core_running = is_proc_matched("hub_core.py")
+    ble_running = is_proc_matched("ble_bridge.py")
     matter_running = is_proc_matched("matterbridge") or is_pid_running("node")
     zigbee_running = is_pid_running("ezsp_spi_bridge")
     mqtt_running = is_pid_running("mosquitto")
@@ -729,6 +731,14 @@ def get_services_status() -> dict:
             "app_secret": sinric_cfg["app_secret"],
             "running": sinric_running,
             "status": "online" if sinric_running else "offline",
+        },
+        "hub_core": {
+            "status": "online" if hub_core_running else "offline",
+            "running": hub_core_running,
+        },
+        "ble": {
+            "status": "online" if ble_running else "offline",
+            "running": ble_running,
         },
         "matter": {
             "status": "online" if matter_running else "offline",
@@ -1173,6 +1183,7 @@ def main():
             "ble": "/etc/init.d/ble-bridge",
             "sinric": "/etc/init.d/sinric-bridge",
             "mqtt": "/etc/init.d/mosquitto",
+            "hub_core": "/etc/init.d/hub-core",
         }
         target_init = mapping.get(svc)
         if target_init and os.path.exists(target_init):

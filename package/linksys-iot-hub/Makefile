@@ -47,11 +47,19 @@ define Package/linksys-iot-hub/install
 	ln -sf ble_ctl $(1)/usr/sbin/switchbot_ctl
 	$(INSTALL_BIN) ../../tools/ezsp-spi-flash $(1)/usr/sbin/
 	$(INSTALL_BIN) ../../init.d/ezsp-bridge $(1)/etc/init.d/
-	$(INSTALL_BIN) ../../init.d/sinric-bridge $(1)/etc/init.d/
+	$(INSTALL_BIN) ../../init.d/hub-core $(1)/etc/init.d/
 	$(INSTALL_BIN) ../../init.d/ble-bridge $(1)/etc/init.d/
+	$(INSTALL_BIN) ../../init.d/sinric-bridge $(1)/etc/init.d/
+	$(INSTALL_BIN) ../../init.d/matterbridge $(1)/etc/init.d/
+	$(INSTALL_BIN) ../../init.d/zigbee2mqtt $(1)/etc/init.d/
 	$(INSTALL_BIN) ../../init.d/csr8811 $(1)/etc/init.d/
 	$(INSTALL_BIN) ../../init.d/iot-storage $(1)/etc/init.d/
+	$(INSTALL_DATA) ../../bridge/hub_core.py $(1)/root/
+	$(INSTALL_DATA) ../../bridge/ble_bridge.py $(1)/root/
+	$(INSTALL_DATA) ../../bridge/theengs_decoder.py $(1)/root/
+	$(INSTALL_DATA) ../../services/sinric_service.py $(1)/root/
 	$(INSTALL_DATA) ../../sinric_bridge/sinric_hub.py $(1)/root/
+	$(INSTALL_DATA) ../../sinric_bridge/theengs_decoder.py $(1)/root/
 	$(INSTALL_DATA) ../../sinric_bridge/zigbee_bridge.py $(1)/root/
 	$(INSTALL_DATA) ../../src/zigbee_coordinator.py $(1)/root/
 	$(INSTALL_DATA) ../../firmware/NCP_SPI_EM3581_678.ebl $(1)/root/ncp-fw/
@@ -76,11 +84,16 @@ define Package/linksys-iot-hub/postinst
 	/etc/init.d/iot-storage start 2>/dev/null || true
 	/etc/init.d/csr8811 enable
 	/etc/init.d/ezsp-bridge enable
-	/etc/init.d/sinric-bridge enable
+	/etc/init.d/hub-core enable
 	/etc/init.d/ble-bridge enable
+	/etc/init.d/sinric-bridge enable
+	/etc/init.d/matterbridge enable
+	/etc/init.d/zigbee2mqtt enable
 	/etc/init.d/uhttpd enable 2>/dev/null || true
 	/etc/init.d/csr8811 start 2>/dev/null || true
 	/etc/init.d/ezsp-bridge start 2>/dev/null || true
+	/etc/init.d/hub-core start 2>/dev/null || true
+	/etc/init.d/ble-bridge start 2>/dev/null || true
 	/etc/init.d/sinric-bridge start 2>/dev/null || true
 }
 exit 0

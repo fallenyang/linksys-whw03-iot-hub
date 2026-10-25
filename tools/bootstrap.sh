@@ -92,7 +92,7 @@ link_init_scripts() {
     # Link application services from eMMC.
     # NOTE: iot-storage MUST remain a real file on rootfs (never symlinked to /data)
     # to avoid circular dependency before /data is mounted.
-    for svc in csr8811 ezsp-bridge sinric-bridge ble-bridge matterbridge zigbee2mqtt; do
+    for svc in csr8811 ezsp-bridge hub-core ble-bridge sinric-bridge matterbridge zigbee2mqtt; do
         if [ -f "${INIT_DIR}/${svc}" ]; then
             ln -sf "${INIT_DIR}/${svc}" "/etc/init.d/${svc}"
             chmod +x "/etc/init.d/${svc}" 2>/dev/null || true
@@ -112,6 +112,8 @@ link_init_scripts() {
     /etc/init.d/mosquitto enable 2>/dev/null || true
     /etc/init.d/csr8811 enable 2>/dev/null || true
     /etc/init.d/ezsp-bridge enable 2>/dev/null || true
+    /etc/init.d/hub-core enable 2>/dev/null || true
+    /etc/init.d/ble-bridge enable 2>/dev/null || true
     /etc/init.d/matterbridge enable 2>/dev/null || true
     /etc/init.d/zigbee2mqtt enable 2>/dev/null || true
     /etc/init.d/sinric-bridge enable 2>/dev/null || true
@@ -133,23 +135,41 @@ link_web_assets() {
     if [ -f "${WWW_DIR}/index.html" ]; then
         [ -L /www/index.html ] && rm -f /www/index.html
         cp -f "${WWW_DIR}/index.html" /www/index.html
+    elif [ -f /data/iot-hub/www/index.html ]; then
+        [ -L /www/index.html ] && rm -f /www/index.html
+        cp -f /data/iot-hub/www/index.html /www/index.html
     elif [ ! -f /www/index.html ] && [ -f /rom/www/index.html ]; then
         cp -f /rom/www/index.html /www/index.html
     fi
+    chmod 644 /www/index.html 2>/dev/null || true
 
     if [ -f "${WWW_DIR}/cgi-bin/api.cgi" ]; then
         [ -L /www/cgi-bin/api.cgi ] && rm -f /www/cgi-bin/api.cgi
         cp -f "${WWW_DIR}/cgi-bin/api.cgi" /www/cgi-bin/api.cgi
-        chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
+    elif [ -f /data/iot-hub/www/cgi-bin/api.cgi ]; then
+        [ -L /www/cgi-bin/api.cgi ] && rm -f /www/cgi-bin/api.cgi
+        cp -f /data/iot-hub/www/cgi-bin/api.cgi /www/cgi-bin/api.cgi
     elif [ ! -f /www/cgi-bin/api.cgi ] && [ -f /rom/www/cgi-bin/api.cgi ]; then
         cp -f /rom/www/cgi-bin/api.cgi /www/cgi-bin/api.cgi
-        chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
     fi
+    chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
 
     if [ -d "${WWW_DIR}/assets" ]; then
         cp -rf "${WWW_DIR}/assets/"* /www/assets/ 2>/dev/null || true
+    elif [ -d /data/iot-hub/www/assets ]; then
+        cp -rf /data/iot-hub/www/assets/* /www/assets/ 2>/dev/null || true
     elif [ -d /rom/www/assets ]; then
         cp -rf /rom/www/assets/* /www/assets/ 2>/dev/null || true
+    fi
+
+    # Ensure uhttpd configuration serves index.html and restarts if needed
+    if command -v uci >/dev/null 2>&1; then
+        IDX_SET="$(uci -q get uhttpd.main.index_page || true)"
+        if [ "$IDX_SET" != "index.html" ]; then
+            uci -q set uhttpd.main.index_page='index.html'
+            uci -q commit uhttpd 2>/dev/null || true
+            /etc/init.d/uhttpd reload 2>/dev/null || true
+        fi
     fi
 }
 
@@ -250,6 +270,8 @@ start_services() {
     /etc/init.d/mosquitto start 2>/dev/null || true
     /etc/init.d/csr8811 start 2>/dev/null || true
     /etc/init.d/ezsp-bridge start 2>/dev/null || true
+    /etc/init.d/hub-core start 2>/dev/null || true
+    /etc/init.d/ble-bridge start 2>/dev/null || true
     /etc/init.d/matterbridge start 2>/dev/null || true
     /etc/init.d/zigbee2mqtt start 2>/dev/null || true
     /etc/init.d/sinric-bridge start 2>/dev/null || true

@@ -82,20 +82,32 @@ link_init_scripts() {
     log "Registering and enabling init services..."
     mkdir -p /etc/init.d
 
-    for svc in csr8811 ezsp-bridge sinric-bridge ble-bridge matterbridge zigbee2mqtt iot-storage; do
+    # Link application services from eMMC.
+    # NOTE: iot-storage MUST remain a real file on rootfs (never symlinked to /data)
+    # to avoid circular dependency before /data is mounted.
+    for svc in csr8811 ezsp-bridge sinric-bridge ble-bridge matterbridge zigbee2mqtt; do
         if [ -f "${INIT_DIR}/${svc}" ]; then
             ln -sf "${INIT_DIR}/${svc}" "/etc/init.d/${svc}"
             chmod +x "/etc/init.d/${svc}" 2>/dev/null || true
         fi
     done
 
-    # Enable core platform services in procd
-    /etc/init.d/iot-storage enable 2>/dev/null || true
+    # Ensure /etc/init.d/iot-storage is a real standalone script, not a dangling symlink
+    if [ -L /etc/init.d/iot-storage ]; then
+        rm -f /etc/init.d/iot-storage
+    fi
+    if [ ! -f /etc/init.d/iot-storage ] && [ -f /rom/etc/init.d/iot-storage ]; then
+        cp -f /rom/etc/init.d/iot-storage /etc/init.d/iot-storage
+        chmod +x /etc/init.d/iot-storage 2>/dev/null || true
+    fi
+
+    # Enable core platform services in procd (iot-storage is already managed on rootfs)
     /etc/init.d/mosquitto enable 2>/dev/null || true
     /etc/init.d/csr8811 enable 2>/dev/null || true
     /etc/init.d/ezsp-bridge enable 2>/dev/null || true
     /etc/init.d/matterbridge enable 2>/dev/null || true
     /etc/init.d/zigbee2mqtt enable 2>/dev/null || true
+    /etc/init.d/sinric-bridge enable 2>/dev/null || true
 
     # IoT Hub Appliance: Disable firewall if present to guarantee unhindered Matter & mDNS discovery
     if [ -f /etc/init.d/firewall ]; then
@@ -104,24 +116,33 @@ link_init_scripts() {
     fi
 }
 
-# 5. Web Dashboard symlinks for instant, un-rebuilt updates
+# 5. Web Dashboard asset synchronization
 link_web_assets() {
-    log "Linking WebGUI assets..."
+    log "Synchronizing WebGUI assets..."
     mkdir -p /www/cgi-bin /www/assets
 
+    # Copy files rather than symlink to ensure rootfs /www is always self-contained
+    # and uhttpd never falls back to directory listing if /data is unmounted.
     if [ -f "${WWW_DIR}/index.html" ]; then
-        rm -f /www/index.html
-        ln -sf "${WWW_DIR}/index.html" /www/index.html
+        [ -L /www/index.html ] && rm -f /www/index.html
+        cp -f "${WWW_DIR}/index.html" /www/index.html
+    elif [ ! -f /www/index.html ] && [ -f /rom/www/index.html ]; then
+        cp -f /rom/www/index.html /www/index.html
     fi
 
     if [ -f "${WWW_DIR}/cgi-bin/api.cgi" ]; then
-        rm -f /www/cgi-bin/api.cgi
-        ln -sf "${WWW_DIR}/cgi-bin/api.cgi" /www/cgi-bin/api.cgi
+        [ -L /www/cgi-bin/api.cgi ] && rm -f /www/cgi-bin/api.cgi
+        cp -f "${WWW_DIR}/cgi-bin/api.cgi" /www/cgi-bin/api.cgi
+        chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
+    elif [ ! -f /www/cgi-bin/api.cgi ] && [ -f /rom/www/cgi-bin/api.cgi ]; then
+        cp -f /rom/www/cgi-bin/api.cgi /www/cgi-bin/api.cgi
         chmod +x /www/cgi-bin/api.cgi 2>/dev/null || true
     fi
 
     if [ -d "${WWW_DIR}/assets" ]; then
         cp -rf "${WWW_DIR}/assets/"* /www/assets/ 2>/dev/null || true
+    elif [ -d /rom/www/assets ]; then
+        cp -rf /rom/www/assets/* /www/assets/ 2>/dev/null || true
     fi
 }
 
@@ -223,6 +244,8 @@ start_services() {
     /etc/init.d/csr8811 start 2>/dev/null || true
     /etc/init.d/ezsp-bridge start 2>/dev/null || true
     /etc/init.d/matterbridge start 2>/dev/null || true
+    /etc/init.d/zigbee2mqtt start 2>/dev/null || true
+    /etc/init.d/sinric-bridge start 2>/dev/null || true
 }
 
 # Main execution entry

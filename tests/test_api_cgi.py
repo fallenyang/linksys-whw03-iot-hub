@@ -179,3 +179,33 @@ class TestApiCgi:
         _code, data = self.run_cgi("wifi_connect", method="POST", body=payload)
         assert data["success"] is False
         assert "Missing SSID" in data["error"]
+
+    def test_events_action(self):
+        """Test action=events returns events list structure."""
+        code, data = self.run_cgi("events")
+        assert code == 0
+        assert data["success"] is True
+        assert "events" in data
+        assert isinstance(data["events"], list)
+
+    def test_sensor_state_action(self):
+        """Test action=sensor_state returns sensor_states dictionary."""
+        code, data = self.run_cgi("sensor_state")
+        assert code == 0
+        assert data["success"] is True
+        assert "sensor_states" in data
+        assert isinstance(data["sensor_states"], dict)
+
+    def test_set_device_state_action(self):
+        """Test action=set_device_state toggles device state."""
+        dev = {
+            "id": "AA:BB:CC:DD:EE:11",
+            "protocol": "ble",
+            "name": "Test Bot",
+            "type": "switch",
+        }
+        self.run_cgi("save_device", method="POST", body=dev)
+        code, data = self.run_cgi("set_device_state", method="POST", body={"id": "AA:BB:CC:DD:EE:11", "state": "ON"})
+        assert code == 0
+        assert data["success"] is True
+        assert data["state"] == "ON"

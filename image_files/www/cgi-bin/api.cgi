@@ -15,6 +15,8 @@ import json
 import logging
 import os
 import re
+import socket
+import sqlite3
 import subprocess
 import sys
 import urllib.parse
@@ -49,6 +51,31 @@ def output_json(data: dict, status: int = 200) -> None:
     sys.stdout.write("\n")
     sys.stdout.flush()
     sys.exit(0)
+
+
+def query_hub_socket(cmd_dict: dict, timeout: float = 2.0) -> dict:
+    """Send command dictionary to Hub Core Unix domain socket (/tmp/sinric_hub.sock)."""
+    sock_path = os.environ.get("HUB_IPC_SOCKET", "/tmp/sinric_hub.sock")
+    if not os.path.exists(sock_path):
+        return {"success": False, "error": f"Socket {sock_path} not found"}
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        s.connect(sock_path)
+        payload = (json.dumps(cmd_dict) + "\n").encode("utf-8")
+        s.sendall(payload)
+        buf = b""
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            buf += chunk
+            if b"\n" in buf:
+                break
+        s.close()
+        return json.loads(buf.decode("utf-8").strip())
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        return {"success": False, "error": str(e)}
 
 
 def mqtt_publish(topic: str, payload: dict | str, retain: bool = False) -> bool:
@@ -164,6 +191,23 @@ def sync_and_get_devices() -> list:
                         pass
             configured = cm.get_devices()
         except OSError:
+            pass
+
+    # Merge instantaneous sensor telemetry from /tmp/sensor_state.json
+    sensor_file = "/tmp/sensor_state.json"
+    if os.path.exists(sensor_file):
+        try:
+            with open(sensor_file, "r", encoding="utf-8") as f:
+                sensor_cache = json.load(f)
+            for dev in configured:
+                mac = (dev.get("mac") or dev.get("id") or "").upper()
+                if mac in sensor_cache:
+                    telem = sensor_cache[mac]
+                    attrs = dev.setdefault("attributes", {})
+                    for k, val in telem.items():
+                        if k not in ("time_str", "timestamp"):
+                            attrs[k] = val
+        except (OSError, json.JSONDecodeError):
             pass
 
     return configured
@@ -334,6 +378,10 @@ def get_system_status() -> dict:
     devs_count = len(cm.get_devices()) if cm else 0
     rules_count = len(cm.get_automations()) if cm else 0
 
+    hub_stat = query_hub_socket({"cmd": "status"}, timeout=0.3)
+    p_active = hub_stat.get("permit_active", False) if hub_stat.get("success") else False
+    p_rem = hub_stat.get("permit_remaining", 0) if hub_stat.get("success") else 0
+
     return {
         "system": {
             "model": "Linksys WHW03 V1",
@@ -349,6 +397,10 @@ def get_system_status() -> dict:
             "uplink_5g_radio": active_radio_5g,
             "ethernet_wan_ip": ip_eth,
             "ethernet_ipv6": ipv6_eth,
+        },
+        "pairing": {
+            "active": p_active,
+            "remaining": p_rem,
         },
         "storage": {
             "emmc_total_mb": 3817,
@@ -852,16 +904,21 @@ def main():
         else:
             output_json({"success": False, "error": "Device not found"}, 404)
 
-    elif action in ("set_device_state", "zigbee_set", "ble_trigger"):
+    elif action in ("set_device_state", "zigbee_set", "ble_trigger", "trigger_action", "control_device"):
         target_id = (
             params.get("id", [""])[0]
             or params.get("mac", [""])[0]
             or body_json.get("id", "")
+            or body_json.get("mac", "")
         )
+        req_action = params.get("act", [""])[0] or params.get("device_action", [""])[0]
         state = (
             params.get("state", [""])[0]
             or params.get("cmd", [""])[0]
-            or body_json.get("state", "toggle")
+            or req_action
+            or body_json.get("state", "")
+            or body_json.get("action", "")
+            or "toggle"
         )
         state_upper = state.upper()
         if not target_id:
@@ -873,20 +930,144 @@ def main():
 
         if protocol == "zigbee":
             target = dev.get("name") if dev and dev.get("name") else target_id
-            mqtt_publish(f"zigbee2mqtt/{target}/set", {"state": state_upper})
+            payload_dict = {"state": state_upper}
+            if "brightness" in body_json or "brightness" in params:
+                payload_dict["brightness"] = int(body_json.get("brightness") or params["brightness"][0])
+            mqtt_publish(f"zigbee2mqtt/{target}/set", payload_dict)
             if cm:
                 cm.update_device_attribute(target_id, "state", state_upper)
-            output_json({"success": True, "device": target_id, "state": state_upper})
+            output_json({"success": True, "device": target_id, "state": state_upper, **payload_dict})
         else:
             mac = dev.get("mac") or target_id if dev else target_id
             cmd = state_upper.lower()
+            action_val = "press" if cmd in ("press", "toggle") else ("on" if cmd in ("on", "1", "true") else "off")
+            ble_payload = {"action": action_val, "state": state_upper}
+            if "brightness" in body_json or "brightness" in params:
+                ble_payload["brightness"] = int(body_json.get("brightness") or params["brightness"][0])
+
+            # 1. Publish to local Mosquitto MQTT for ble_bridge daemon
+            mqtt_publish(f"iot-hub/ble/{mac.upper()}/set", ble_payload)
+
+            # 2. Run ble_ctl for immediate execution
+            profile = (dev.get("profile") if dev else None) or "switchbot"
+            cmd_args = ["ble_ctl", "--mac", mac, "--action", action_val, "--profile", profile]
+            if "brightness" in ble_payload:
+                cmd_args.extend(["--brightness", str(ble_payload["brightness"])])
             try:
-                subprocess.Popen(["python3", "/usr/bin/ble_ctl.py", mac, cmd])
+                subprocess.Popen(cmd_args)
             except OSError:
-                pass
+                try:
+                    subprocess.Popen(["python3", "/usr/sbin/ble_ctl", "--mac", mac, "--action", action_val, "--profile", profile])
+                except OSError:
+                    pass
+
             if cm:
                 cm.update_device_attribute(target_id, "state", state_upper)
-            output_json({"success": True, "device": target_id, "state": state_upper})
+            output_json({"success": True, "device": target_id, "state": state_upper, "action": action_val})
+
+    elif action in ("events", "get_events", "activity"):
+        limit = 50
+        if "limit" in params:
+            try:
+                limit = int(params["limit"][0])
+            except (ValueError, IndexError):
+                pass
+        proto = params.get("protocol", [None])[0]
+        dev_id = params.get("device_id", [None])[0]
+
+        # 1. Query Hub Core socket
+        sock_res = query_hub_socket({
+            "cmd": "get_events",
+            "limit": limit,
+            "protocol": proto,
+            "device_id": dev_id,
+        })
+        if sock_res.get("success") and "events" in sock_res:
+            output_json({
+                "success": True,
+                "events": sock_res.get("events", []),
+                "stats": sock_res.get("stats", {}),
+            })
+
+        # 2. SQLite direct read fallback
+        evs = []
+        db_path = "/data/iot-hub/data/events.sqlite"
+        if os.path.exists(db_path):
+            try:
+                conn = sqlite3.connect(db_path, timeout=2.0)
+                conn.row_factory = sqlite3.Row
+                cur = conn.cursor()
+                q = "SELECT * FROM events"
+                qp = []
+                w = []
+                if proto and proto.lower() != "all":
+                    w.append("protocol = ?")
+                    qp.append(proto.lower())
+                if dev_id:
+                    w.append("device_id = ?")
+                    qp.append(dev_id.lower())
+                if w:
+                    q += " WHERE " + " AND ".join(w)
+                q += " ORDER BY id DESC LIMIT ?"
+                qp.append(limit)
+                cur.execute(q, qp)
+                for r in cur.fetchall():
+                    d = dict(r)
+                    if d.get("metadata") and isinstance(d["metadata"], str):
+                        try:
+                            d["metadata"] = json.loads(d["metadata"])
+                        except Exception:
+                            pass
+                    evs.append(d)
+                conn.close()
+            except Exception:
+                pass
+
+        if not evs and os.path.exists("/tmp/device_events.json"):
+            try:
+                with open("/tmp/device_events.json", "r", encoding="utf-8") as f:
+                    evs = json.load(f)[:limit]
+            except Exception:
+                pass
+
+        output_json({"success": True, "events": evs, "stats": {}})
+
+    elif action in ("clear_events", "clear_activity"):
+        query_hub_socket({"cmd": "clear_events"})
+        db_path = "/data/iot-hub/data/events.sqlite"
+        if os.path.exists(db_path):
+            try:
+                conn = sqlite3.connect(db_path, timeout=2.0)
+                conn.execute("DELETE FROM events")
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
+        if os.path.exists("/tmp/device_events.json"):
+            try:
+                with open("/tmp/device_events.json", "w", encoding="utf-8") as f:
+                    f.write("[]")
+            except Exception:
+                pass
+        output_json({"success": True, "message": "Events cleared"})
+
+    elif action in ("sensor_state", "sensor_states", "telemetry"):
+        st = {}
+        sensor_file = "/tmp/sensor_state.json"
+        if os.path.exists(sensor_file):
+            try:
+                with open(sensor_file, "r", encoding="utf-8") as f:
+                    st = json.load(f)
+            except Exception:
+                pass
+        output_json({"success": True, "sensor_states": st})
+
+    elif action in ("discovered", "get_discovered"):
+        disc = []
+        sock_res = query_hub_socket({"cmd": "status"})
+        if sock_res.get("success"):
+            disc = sock_res.get("discovered", [])
+        output_json({"success": True, "discovered": disc})
 
     elif action in ("permit_join", "permit"):
         duration = 120

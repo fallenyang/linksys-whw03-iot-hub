@@ -67,7 +67,11 @@ echo "==> Preparing eMMC persistent directories and rootfs links..."
 mkdir -p /usr/sbin /etc/init.d /www/cgi-bin /www/assets /data/iot-hub
 
 # 4. Copy Base Init Script for early storage mount
-[ -f "$DIR/init.d/iot-storage" ] && cp -f "$DIR/init.d/iot-storage" /etc/init.d/
+if [ -f "$DIR/init.d/iot-storage" ]; then
+    cp -f "$DIR/init.d/iot-storage" /etc/init.d/
+elif [ -f "$DIR/etc/init.d/iot-storage" ]; then
+    cp -f "$DIR/etc/init.d/iot-storage" /etc/init.d/
+fi
 chmod +x /etc/init.d/iot-storage 2>/dev/null || true
 /etc/init.d/iot-storage enable 2>/dev/null || true
 /etc/init.d/iot-storage start 2>/dev/null || true
@@ -79,45 +83,75 @@ if grep -q " /data " /proc/mounts; then
              /data/iot-hub/www/assets /data/iot-hub/site-packages /data/iot-hub/data
 
     # Install bootstrap handler
-    [ -f "$DIR/tools/bootstrap.sh" ] && cp -f "$DIR/tools/bootstrap.sh" /data/iot-hub/bootstrap.sh
+    if [ -f "$DIR/tools/bootstrap.sh" ]; then
+        cp -f "$DIR/tools/bootstrap.sh" /data/iot-hub/bootstrap.sh
+    elif [ -f "$DIR/bootstrap.sh" ]; then
+        cp -f "$DIR/bootstrap.sh" /data/iot-hub/bootstrap.sh
+    fi
     chmod +x /data/iot-hub/bootstrap.sh 2>/dev/null || true
 
     # Binaries
     for bin in ezsp_spi_bridge em3581_btl_tool theengs_decoder hub_ctl ble_ctl switchbot_ctl ezsp-spi-flash; do
         if [ -f "$DIR/build/$bin" ]; then
             cp -f "$DIR/build/$bin" /data/iot-hub/bin/
+        elif [ -f "$DIR/usr/sbin/$bin" ]; then
+            cp -f "$DIR/usr/sbin/$bin" /data/iot-hub/bin/
         elif [ -f "$DIR/tools/$bin" ]; then
             cp -f "$DIR/tools/$bin" /data/iot-hub/bin/
         elif [ -f "$DIR/tools/$bin.py" ]; then
             cp -f "$DIR/tools/$bin.py" "/data/iot-hub/bin/$bin"
+        elif [ -f "$DIR/$bin" ]; then
+            cp -f "$DIR/$bin" /data/iot-hub/bin/
         fi
         [ -f "/data/iot-hub/bin/$bin" ] && chmod +x "/data/iot-hub/bin/$bin" 2>/dev/null || true
     done
     ln -sf ble_ctl /data/iot-hub/bin/switchbot_ctl 2>/dev/null || true
-    [ -f "$DIR/build/libtheengs_decoder.so" ] && cp -f "$DIR/build/libtheengs_decoder.so" /data/iot-hub/bin/ && ln -sf /data/iot-hub/bin/libtheengs_decoder.so /usr/lib/ 2>/dev/null || true
+    
+    if [ -f "$DIR/build/libtheengs_decoder.so" ]; then
+        cp -f "$DIR/build/libtheengs_decoder.so" /data/iot-hub/bin/
+    elif [ -f "$DIR/usr/lib/libtheengs_decoder.so" ]; then
+        cp -f "$DIR/usr/lib/libtheengs_decoder.so" /data/iot-hub/bin/
+    fi
+    [ -f /data/iot-hub/bin/libtheengs_decoder.so ] && ln -sf /data/iot-hub/bin/libtheengs_decoder.so /usr/lib/ 2>/dev/null || true
 
     # Init scripts
     for svc in csr8811 ezsp-bridge hub-core ble-bridge sinric-bridge matterbridge zigbee2mqtt iot-storage; do
-        [ -f "$DIR/init.d/$svc" ] && cp -f "$DIR/init.d/$svc" /data/iot-hub/init.d/
+        if [ -f "$DIR/init.d/$svc" ]; then
+            cp -f "$DIR/init.d/$svc" /data/iot-hub/init.d/
+        elif [ -f "$DIR/etc/init.d/$svc" ]; then
+            cp -f "$DIR/etc/init.d/$svc" /data/iot-hub/init.d/
+        fi
         [ -f "/data/iot-hub/init.d/$svc" ] && chmod +x "/data/iot-hub/init.d/$svc" 2>/dev/null || true
     done
 
     # Python apps and core sources
     [ -f "$DIR/bridge/hub_core.py" ] && cp -f "$DIR/bridge/hub_core.py" /data/iot-hub/app/
+    [ -f "$DIR/root/hub_core.py" ] && cp -f "$DIR/root/hub_core.py" /data/iot-hub/app/
     [ -f "$DIR/bridge/ble_bridge.py" ] && cp -f "$DIR/bridge/ble_bridge.py" /data/iot-hub/app/
+    [ -f "$DIR/root/ble_bridge.py" ] && cp -f "$DIR/root/ble_bridge.py" /data/iot-hub/app/
     [ -f "$DIR/bridge/theengs_decoder.py" ] && cp -f "$DIR/bridge/theengs_decoder.py" /data/iot-hub/app/
+    [ -f "$DIR/root/theengs_decoder.py" ] && cp -f "$DIR/root/theengs_decoder.py" /data/iot-hub/app/
     [ -f "$DIR/services/sinric_service.py" ] && cp -f "$DIR/services/sinric_service.py" /data/iot-hub/app/
+    [ -f "$DIR/root/sinric_service.py" ] && cp -f "$DIR/root/sinric_service.py" /data/iot-hub/app/
     [ -f "$DIR/sinric_bridge/sinric_hub.py" ] && cp -f "$DIR/sinric_bridge/sinric_hub.py" /data/iot-hub/app/
+    [ -f "$DIR/root/sinric_hub.py" ] && cp -f "$DIR/root/sinric_hub.py" /data/iot-hub/app/
     [ -f "$DIR/sinric_bridge/zigbee_bridge.py" ] && cp -f "$DIR/sinric_bridge/zigbee_bridge.py" /data/iot-hub/app/
+    [ -f "$DIR/root/zigbee_bridge.py" ] && cp -f "$DIR/root/zigbee_bridge.py" /data/iot-hub/app/
     [ -f "$DIR/src/zigbee_coordinator.py" ] && cp -f "$DIR/src/zigbee_coordinator.py" /data/iot-hub/app/
+    [ -f "$DIR/root/zigbee_coordinator.py" ] && cp -f "$DIR/root/zigbee_coordinator.py" /data/iot-hub/app/
     [ -f "$DIR/src/config_manager.py" ] && cp -f "$DIR/src/config_manager.py" /data/iot-hub/src/
+    [ -f "$DIR/root/config_manager.py" ] && cp -f "$DIR/root/config_manager.py" /data/iot-hub/src/
     [ -f "$DIR/firmware/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/firmware/NCP_SPI_EM3581_678.ebl" /data/iot-hub/firmware/
+    [ -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" ] && cp -f "$DIR/root/ncp-fw/NCP_SPI_EM3581_678.ebl" /data/iot-hub/firmware/
 
     # Web Dashboard and API
     [ -f "$DIR/web/index.html" ] && cp -f "$DIR/web/index.html" /data/iot-hub/www/
+    [ -f "$DIR/www/index.html" ] && cp -f "$DIR/www/index.html" /data/iot-hub/www/
     [ -f "$DIR/web/cgi-bin/api.cgi" ] && cp -f "$DIR/web/cgi-bin/api.cgi" /data/iot-hub/www/cgi-bin/
+    [ -f "$DIR/www/cgi-bin/api.cgi" ] && cp -f "$DIR/www/cgi-bin/api.cgi" /data/iot-hub/www/cgi-bin/
     chmod +x /data/iot-hub/www/cgi-bin/api.cgi 2>/dev/null || true
     [ -d "$DIR/web/assets" ] && cp -rf "$DIR/web/assets/"* /data/iot-hub/www/assets/ 2>/dev/null || true
+    [ -d "$DIR/www/assets" ] && cp -rf "$DIR/www/assets/"* /data/iot-hub/www/assets/ 2>/dev/null || true
 
     # Execute platform bootstrap to wire symlinks and launch services
     echo "==> Executing /data/iot-hub/bootstrap.sh..."
@@ -135,7 +169,11 @@ fi
 # 9. Configure Multi-Gesture Physical WPS Button Controller
 echo "==> Configuring physical WPS button gesture handler..."
 mkdir -p /etc/rc.wps
-[ -f "$DIR/tools/wps_button_handler.sh" ] && cp -f "$DIR/tools/wps_button_handler.sh" /etc/rc.wps/10-iot-wps
+if [ -f "$DIR/tools/wps_button_handler.sh" ]; then
+    cp -f "$DIR/tools/wps_button_handler.sh" /etc/rc.wps/10-iot-wps
+elif [ -f "$DIR/wps_button_handler.sh" ]; then
+    cp -f "$DIR/wps_button_handler.sh" /etc/rc.wps/10-iot-wps
+fi
 chmod +x /etc/rc.wps/10-iot-wps 2>/dev/null || true
 
 

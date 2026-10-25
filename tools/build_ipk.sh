@@ -235,7 +235,8 @@ mkdir -p "$BUNDLE_TMP/linksys-iot-hub"
 cp -a "$REPO_DIR/build/ezsp_spi_bridge" "$REPO_DIR/build/em3581_btl_tool" \
       "$REPO_DIR/build/theengs_decoder" "$REPO_DIR/build/libtheengs_decoder.so" \
       "$REPO_DIR/tools/hub_ctl" "$REPO_DIR/tools/ble_ctl.py" \
-      "$REPO_DIR/tools/ezsp-spi-flash" "$REPO_DIR/tools/install.sh" "$BUNDLE_TMP/linksys-iot-hub/"
+      "$REPO_DIR/tools/ezsp-spi-flash" "$REPO_DIR/tools/install.sh" \
+      "$REPO_DIR/tools/bootstrap.sh" "$REPO_DIR/tools/wps_button_handler.sh" "$BUNDLE_TMP/linksys-iot-hub/"
 
 mkdir -p "$BUNDLE_TMP/linksys-iot-hub/usr/sbin" \
          "$BUNDLE_TMP/linksys-iot-hub/usr/lib" \
@@ -264,6 +265,7 @@ cp -a "$REPO_DIR/sinric_bridge/sinric_hub.py" "$BUNDLE_TMP/linksys-iot-hub/root/
 cp -a "$REPO_DIR/sinric_bridge/theengs_decoder.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/sinric_bridge/zigbee_bridge.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/src/zigbee_coordinator.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
+cp -a "$REPO_DIR/src/config_manager.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/firmware/NCP_SPI_EM3581_678.ebl" "$BUNDLE_TMP/linksys-iot-hub/root/ncp-fw/"
 cp -a "$REPO_DIR/sinric_bridge/config.json.example" "$BUNDLE_TMP/linksys-iot-hub/etc/sinric_config.json.example"
 cp -a "$REPO_DIR/web/index.html" "$BUNDLE_TMP/linksys-iot-hub/www/"

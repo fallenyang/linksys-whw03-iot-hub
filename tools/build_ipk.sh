@@ -6,7 +6,7 @@ BUILD_DIR="$REPO_DIR/build/packages"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 
-echo "==> 1. Compiling static ARM binaries if needed..."
+echo "==> 1. Compiling static ARM binaries & Theengs Decoder if needed..."
 mkdir -p "$REPO_DIR/build"
 if [ ! -f "$REPO_DIR/build/ezsp_spi_bridge" ]; then
     zig cc -target arm-linux-musleabihf -O2 -s -static "$REPO_DIR"/src/*.c -o "$REPO_DIR/build/ezsp_spi_bridge"
@@ -16,13 +16,25 @@ if [ ! -f "$REPO_DIR/build/em3581_btl_tool" ]; then
         "$REPO_DIR"/src/gpio.c "$REPO_DIR"/src/spi.c "$REPO_DIR"/src/config.c "$REPO_DIR"/src/board.c \
         "$REPO_DIR"/tools/em3581_btl_tool.c -o "$REPO_DIR/build/em3581_btl_tool"
 fi
+if [ ! -f "$REPO_DIR/build/theengs_decoder" ]; then
+    zig c++ -target arm-linux-musleabihf -O2 -s -static -std=c++17 \
+        -I"$REPO_DIR/src/theengs" -I"$REPO_DIR/src/theengs/arduino_json/src" \
+        "$REPO_DIR/src/theengs/decoder.cpp" "$REPO_DIR/src/theengs/main.cpp" \
+        -o "$REPO_DIR/build/theengs_decoder"
+fi
+if [ ! -f "$REPO_DIR/build/libtheengs_decoder.so" ]; then
+    zig c++ -target arm-linux-musleabihf -O2 -s -shared -fPIC -std=c++17 \
+        -I"$REPO_DIR/src/theengs" -I"$REPO_DIR/src/theengs/arduino_json/src" \
+        "$REPO_DIR/src/theengs/decoder.cpp" "$REPO_DIR/src/theengs/c_api.cpp" \
+        -o "$REPO_DIR/build/libtheengs_decoder.so"
+fi
 
 echo "==> 2. Building linksys-iot-hub.ipk..."
 PKG_TMP="$(mktemp -d)"
 DATA_DIR="$PKG_TMP/data"
 CTRL_DIR="$PKG_TMP/control"
 
-mkdir -p "$DATA_DIR/usr/sbin" "$DATA_DIR/etc/init.d" "$DATA_DIR/root/ncp-fw" \
+mkdir -p "$DATA_DIR/usr/sbin" "$DATA_DIR/usr/lib" "$DATA_DIR/etc/init.d" "$DATA_DIR/root/ncp-fw" \
          "$DATA_DIR/www/cgi-bin" "$DATA_DIR/etc" "$CTRL_DIR"
 
 # Install binaries and scripts
@@ -31,6 +43,12 @@ chmod 755 "$DATA_DIR/usr/sbin/ezsp_spi_bridge"
 
 cp "$REPO_DIR/build/em3581_btl_tool" "$DATA_DIR/usr/sbin/"
 chmod 755 "$DATA_DIR/usr/sbin/em3581_btl_tool"
+
+cp "$REPO_DIR/build/theengs_decoder" "$DATA_DIR/usr/sbin/"
+chmod 755 "$DATA_DIR/usr/sbin/theengs_decoder"
+
+cp "$REPO_DIR/build/libtheengs_decoder.so" "$DATA_DIR/usr/lib/"
+chmod 755 "$DATA_DIR/usr/lib/libtheengs_decoder.so"
 
 cp "$REPO_DIR/tools/hub_ctl" "$DATA_DIR/usr/sbin/"
 chmod 755 "$DATA_DIR/usr/sbin/hub_ctl"
@@ -186,10 +204,12 @@ BUNDLE_TMP="$(mktemp -d)"
 mkdir -p "$BUNDLE_TMP/linksys-iot-hub"
 # Copy all package contents and install script
 cp -a "$REPO_DIR/build/ezsp_spi_bridge" "$REPO_DIR/build/em3581_btl_tool" \
+      "$REPO_DIR/build/theengs_decoder" "$REPO_DIR/build/libtheengs_decoder.so" \
       "$REPO_DIR/tools/hub_ctl" "$REPO_DIR/tools/ble_ctl.py" \
       "$REPO_DIR/tools/ezsp-spi-flash" "$REPO_DIR/tools/install.sh" "$BUNDLE_TMP/linksys-iot-hub/"
 
 mkdir -p "$BUNDLE_TMP/linksys-iot-hub/usr/sbin" \
+         "$BUNDLE_TMP/linksys-iot-hub/usr/lib" \
          "$BUNDLE_TMP/linksys-iot-hub/etc/init.d" \
          "$BUNDLE_TMP/linksys-iot-hub/root/ncp-fw" \
          "$BUNDLE_TMP/linksys-iot-hub/www/cgi-bin" \
@@ -200,6 +220,8 @@ mkdir -p "$BUNDLE_TMP/linksys-iot-hub/usr/sbin" \
 
 mv "$BUNDLE_TMP/linksys-iot-hub/ezsp_spi_bridge" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
 mv "$BUNDLE_TMP/linksys-iot-hub/em3581_btl_tool" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
+mv "$BUNDLE_TMP/linksys-iot-hub/theengs_decoder" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
+mv "$BUNDLE_TMP/linksys-iot-hub/libtheengs_decoder.so" "$BUNDLE_TMP/linksys-iot-hub/usr/lib/"
 mv "$BUNDLE_TMP/linksys-iot-hub/hub_ctl" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/"
 mv "$BUNDLE_TMP/linksys-iot-hub/ble_ctl.py" "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/ble_ctl"
 ln -sf ble_ctl "$BUNDLE_TMP/linksys-iot-hub/usr/sbin/switchbot_ctl"
@@ -207,6 +229,7 @@ mv "$BUNDLE_TMP/linksys-iot-hub/ezsp-spi-flash" "$BUNDLE_TMP/linksys-iot-hub/usr
 
 cp -a "$REPO_DIR/init.d/"* "$BUNDLE_TMP/linksys-iot-hub/etc/init.d/"
 cp -a "$REPO_DIR/sinric_bridge/sinric_hub.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
+cp -a "$REPO_DIR/sinric_bridge/theengs_decoder.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/sinric_bridge/zigbee_bridge.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/src/zigbee_coordinator.py" "$BUNDLE_TMP/linksys-iot-hub/root/"
 cp -a "$REPO_DIR/firmware/NCP_SPI_EM3581_678.ebl" "$BUNDLE_TMP/linksys-iot-hub/root/ncp-fw/"

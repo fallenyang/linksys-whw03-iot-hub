@@ -19,11 +19,19 @@ jobs:
         with:
           version: 0.13.0
 
-      - name: Build Static Binaries
+      - name: Build Static Binaries & Theengs Decoder
         run: |
           mkdir -p build
           zig cc -target arm-linux-musleabihf -O2 -s -static src/*.c -o build/ezsp_spi_bridge
           zig cc -target arm-linux-musleabihf -O2 -s -static -Isrc src/gpio.c src/spi.c src/config.c src/board.c tools/em3581_btl_tool.c -o build/em3581_btl_tool
+          zig c++ -target arm-linux-musleabihf -O2 -s -shared -fPIC -std=c++17 \
+            -Isrc/theengs -Isrc/theengs/arduino_json/src \
+            src/theengs/decoder.cpp src/theengs/c_api.cpp \
+            -o build/libtheengs_decoder.so
+          zig c++ -target arm-linux-musleabihf -O2 -s -static -std=c++17 \
+            -Isrc/theengs -Isrc/theengs/arduino_json/src \
+            src/theengs/decoder.cpp src/theengs/main.cpp \
+            -o build/theengs_decoder
           file build/*
 
       - name: Build Standalone OpenWrt Packages (apk & ipk)
@@ -39,6 +47,8 @@ jobs:
           path: |
             build/ezsp_spi_bridge
             build/em3581_btl_tool
+            build/theengs_decoder
+            build/libtheengs_decoder.so
           retention-days: 3
 
       - name: Upload Standalone Packages (apk & ipk) Artifact
@@ -64,10 +74,12 @@ jobs:
 
       - name: Prepare Base Firmware Rootfs Overlay
         run: |
-          mkdir -p files/usr/sbin
+          mkdir -p files/usr/sbin files/usr/lib
           cp -rf image_files/* files/
           cp -f downloaded-binaries/ezsp_spi_bridge files/usr/sbin/
           cp -f downloaded-binaries/em3581_btl_tool files/usr/sbin/
+          cp -f downloaded-binaries/theengs_decoder files/usr/sbin/
+          cp -f downloaded-binaries/libtheengs_decoder.so files/usr/lib/
           cp -f tools/hub_ctl files/usr/sbin/
           cp -f tools/ble_ctl.py files/usr/sbin/ble_ctl
           cp -f tools/ezsp-spi-flash files/usr/sbin/

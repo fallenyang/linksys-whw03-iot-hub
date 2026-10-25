@@ -35,12 +35,17 @@ except ImportError:
     MQTT_AVAILABLE = False
 
 try:
-    from bleparser import BleParser
+    from .theengs_decoder import TheengsDecoderWrapper
 
-    BLEPARSER_AVAILABLE = True
+    THEENGS_AVAILABLE = True
 except ImportError:
-    BleParser = None
-    BLEPARSER_AVAILABLE = False
+    try:
+        from theengs_decoder import TheengsDecoderWrapper
+
+        THEENGS_AVAILABLE = True
+    except ImportError:
+        TheengsDecoderWrapper = None
+        THEENGS_AVAILABLE = False
 
 ZigbeeBridge = None
 
@@ -1283,7 +1288,9 @@ class SinricHubBridge:
         self.mqtt_client = LocalMQTTClient(hub=self)
         self.event_logger.set_mqtt_client(self.mqtt_client)
         self.automation_engine = LocalAutomationEngine(hub=self)
-        self.ble_parser = BleParser() if BLEPARSER_AVAILABLE else None
+        self.theengs_decoder = (
+            TheengsDecoderWrapper() if THEENGS_AVAILABLE and TheengsDecoderWrapper else None
+        )
         self.loop = None
         self.z2m_permit_active: bool = False
         self.z2m_permit_until: float = 0.0
@@ -1740,30 +1747,6 @@ class SinricHubBridge:
                     if not pkt or pkt[0] != 0x04:
                         continue
 
-                    # 1. Multi-brand BLE sensor telemetry decoding via bleparser
-                    if self.ble_parser:
-                        try:
-                            sensor_msg, _ = self.ble_parser.parse_raw_data(pkt)
-                            if sensor_msg and sensor_msg.get("data"):
-                                raw_mac = str(sensor_msg.get("mac", "")).upper()
-                                dev_mac = (
-                                    ":".join(
-                                        raw_mac[i : i + 2]
-                                        for i in range(0, len(raw_mac), 2)
-                                    )
-                                    if ":" not in raw_mac and len(raw_mac) == 12
-                                    else raw_mac
-                                )
-                                self.save_sensor_telemetry(dev_mac, sensor_msg)
-                        except (
-                            ValueError,
-                            TypeError,
-                            KeyError,
-                            AttributeError,
-                            IndexError,
-                        ) as bp_err:
-                            logger.debug(f"[BLE Monitor] BleParser exception: {bp_err}")
-
                     if len(pkt) > 4 and pkt[1] == 0x3E and pkt[3] == 0x02:
                         num = pkt[4]
                         idx = 5
@@ -1786,6 +1769,21 @@ class SinricHubBridge:
                                 else 0
                             )
                             idx += 1
+
+                            # 1. Multi-brand BLE sensor telemetry decoding via Theengs Decoder (130+ brands)
+                            if self.theengs_decoder:
+                                try:
+                                    decoded_data = (
+                                        self.theengs_decoder.decode_advertisement(
+                                            mac, rssi, payload
+                                        )
+                                    )
+                                    if decoded_data:
+                                        self.save_sensor_telemetry(mac, decoded_data)
+                                except Exception as dec_err:
+                                    logger.debug(
+                                        f"[BLE Monitor] TheengsDecoder exception for {mac}: {dec_err}"
+                                    )
 
                             if mac in motion_map:
                                 is_motion, battery, light = self.decode_motion_payload(

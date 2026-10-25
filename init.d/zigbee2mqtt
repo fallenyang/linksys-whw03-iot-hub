@@ -47,5 +47,4 @@ start_service() {
 
 stop_service() {
     logger -t zigbee2mqtt "Stopping Zigbee2MQTT daemon..."
-    killall -15 node 2>/dev/null || true
 }

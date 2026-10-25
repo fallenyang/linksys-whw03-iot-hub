@@ -65,16 +65,23 @@ EOF
     fi
 }
 
-# 3. Binaries symlinks to /usr/sbin
+# 3. Binaries and libraries symlinks
 link_binaries() {
-    log "Linking hub binaries to /usr/sbin..."
-    mkdir -p /usr/sbin
-    for bin in ezsp_spi_bridge em3581_btl_tool hub_ctl ble_ctl switchbot_ctl ezsp-spi-flash; do
+    log "Linking hub binaries and libraries..."
+    mkdir -p /usr/sbin /usr/lib
+    for bin in ezsp_spi_bridge em3581_btl_tool theengs_decoder hub_ctl ble_ctl switchbot_ctl ezsp-spi-flash; do
         if [ -f "${BIN_DIR}/${bin}" ]; then
             ln -sf "${BIN_DIR}/${bin}" "/usr/sbin/${bin}"
             chmod +x "/usr/sbin/${bin}" 2>/dev/null || true
         fi
     done
+
+    # Link Theengs Decoder shared library to system library search path
+    if [ -f "${BASE_DIR}/lib/libtheengs_decoder.so" ]; then
+        ln -sf "${BASE_DIR}/lib/libtheengs_decoder.so" "/usr/lib/libtheengs_decoder.so"
+    elif [ -f "${BIN_DIR}/libtheengs_decoder.so" ]; then
+        ln -sf "${BIN_DIR}/libtheengs_decoder.so" "/usr/lib/libtheengs_decoder.so"
+    fi
 }
 
 # 4. Init scripts symlinks & procd registration

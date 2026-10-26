@@ -134,7 +134,9 @@ class DeviceEventLogger:
                     """CREATE TABLE IF NOT EXISTS events (
                         id TEXT PRIMARY KEY,
                         timestamp INTEGER,
+                        time_epoch INTEGER,
                         time_str TEXT,
+                        date TEXT,
                         device_name TEXT,
                         device_id TEXT,
                         protocol TEXT,
@@ -146,8 +148,25 @@ class DeviceEventLogger:
                         metadata TEXT
                     )"""
                 )
+                cur = conn.cursor()
+                cur.execute("PRAGMA table_info(events)")
+                existing_cols = {row["name"] for row in cur.fetchall()}
+                for col, col_type in [
+                    ("time_epoch", "INTEGER"),
+                    ("time_str", "TEXT"),
+                    ("date", "TEXT"),
+                    ("status", "TEXT"),
+                ]:
+                    if col not in existing_cols:
+                        try:
+                            conn.execute(f"ALTER TABLE events ADD COLUMN {col} {col_type}")
+                        except Exception:
+                            pass
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_events_ts ON events(timestamp DESC)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_events_epoch ON events(time_epoch DESC)"
                 )
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_events_dev ON events(device_id)"
@@ -182,6 +201,23 @@ class DeviceEventLogger:
     @staticmethod
     def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
+        # Normalize epoch seconds: prioritize time_epoch or integer timestamp
+        epoch = None
+        if isinstance(d.get("time_epoch"), int) and d["time_epoch"] > 1000000:
+            epoch = d["time_epoch"]
+        elif isinstance(d.get("timestamp"), int) and d["timestamp"] > 1000000:
+            epoch = d["timestamp"]
+        elif isinstance(d.get("timestamp"), str) and d.get("timestamp", "").isdigit() and int(d["timestamp"]) > 1000000:
+            epoch = int(d["timestamp"])
+
+        if epoch is not None:
+            d["timestamp"] = epoch
+            d["time_epoch"] = epoch
+            if not d.get("time_str"):
+                d["time_str"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(epoch))
+            if not d.get("date"):
+                d["date"] = time.strftime("%Y-%m-%d", time.localtime(epoch))
+
         if "metadata" in d and isinstance(d["metadata"], str):
             try:
                 d["metadata"] = json.loads(d["metadata"])
@@ -203,14 +239,18 @@ class DeviceEventLogger:
     ) -> dict[str, Any]:
         """Record an event to memory, SQLite, JSON mirror, and MQTT broadcast."""
         now = time.time()
-        evt_id = f"evt_{int(now)}_{self._event_count:04d}"
+        now_int = int(now)
+        evt_id = f"evt_{now_int}_{self._event_count:04d}"
         self._event_count += 1
         time_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now))
+        date_str = time.strftime("%Y-%m-%d", time.localtime(now))
 
         evt = {
             "id": evt_id,
-            "timestamp": int(now),
+            "timestamp": now_int,
+            "time_epoch": now_int,
             "time_str": time_str,
+            "date": date_str,
             "device_name": device_name,
             "device_id": str(device_id),
             "protocol": protocol,
@@ -231,12 +271,14 @@ class DeviceEventLogger:
                 with self._get_connection() as conn:
                     conn.execute(
                         """INSERT OR REPLACE INTO events
-                        (id, timestamp, time_str, device_name, device_id, protocol, event_type, title, detail, icon, status, metadata)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (id, timestamp, time_epoch, time_str, date, device_name, device_id, protocol, event_type, title, detail, icon, status, metadata)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             evt["id"],
                             evt["timestamp"],
+                            evt["time_epoch"],
                             evt["time_str"],
+                            evt["date"],
                             evt["device_name"],
                             evt["device_id"],
                             evt["protocol"],

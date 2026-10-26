@@ -669,10 +669,7 @@
           <button type="button" class="btn btn-sm btn-outline" onclick="filterDevices('sensor', this)">Sensors</button>
         </div>
         <div style="display:flex; gap:8px; align-items:center;">
-          <input type="text" id="device-search-input" class="form-input" style="padding:0.35rem 0.65rem; font-size:0.8rem; width:180px;" placeholder="🔍 Filter devices..." oninput="onDeviceSearch()">
-          <button type="button" class="btn btn-primary btn-sm" onclick="switchTab('tab-pairing', document.querySelectorAll('.tab-btn')[2])">
-            + Pair Device
-          </button>
+          <input type="text" id="device-search-input" class="form-input" style="padding:0.35rem 0.65rem; font-size:0.8rem; width:220px;" placeholder="🔍 Filter devices..." oninput="onDeviceSearch()">
         </div>
       </div>
 
@@ -1073,10 +1070,37 @@
         .replace(/'/g, '&#39;');
     }
 
-    function timeAgo(timestamp) {
-      if (!timestamp) return 'Just now';
+    function getEventEpoch(ev) {
+      if (!ev) return Math.floor(Date.now() / 1000);
+      if (typeof ev.time_epoch === 'number' && ev.time_epoch > 1000000) return ev.time_epoch;
+      if (typeof ev.timestamp === 'number' && ev.timestamp > 1000000) return ev.timestamp;
+      if (typeof ev.timestamp === 'string' && /^\d+$/.test(ev.timestamp)) {
+        const n = parseInt(ev.timestamp, 10);
+        if (n > 1000000) return n;
+      }
+      if (ev.date && ev.timestamp && String(ev.timestamp).includes(':')) {
+        const parsed = Date.parse(`${ev.date}T${ev.timestamp}Z`);
+        if (!isNaN(parsed)) return Math.floor(parsed / 1000);
+      }
+      return Math.floor(Date.now() / 1000);
+    }
+
+    function formatEventTime(epoch) {
+      if (!epoch) return '';
+      const d = new Date(epoch * 1000);
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function formatEventDate(epoch) {
+      if (!epoch) return '';
+      const d = new Date(epoch * 1000);
+      return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+
+    function timeAgo(epoch) {
+      if (!epoch) return 'Just now';
       const now = Math.floor(Date.now() / 1000);
-      const diff = now - timestamp;
+      const diff = Math.max(0, now - epoch);
       if (diff < 5) return 'Just now';
       if (diff < 60) return `${diff}s ago`;
       if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
@@ -1265,10 +1289,7 @@
           <div class="empty-state" style="grid-column: 1 / -1;">
             <svg role="img" aria-label="No Devices" viewBox="0 0 24 24"><title>Empty</title><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
             <h3>No Devices Found</h3>
-            <p>Your IoT Hub has no devices matching the current filter. Go to the Pairing Center to discover smart sensors and actuators.</p>
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchTab('tab-pairing', document.querySelectorAll('.tab-btn')[2])">
-              + Pair New Device
-            </button>
+            <p>Your IoT Hub has no devices matching the current filter. Visit the <strong>Pairing Center</strong> tab to discover and register devices.</p>
           </div>
         `;
         return;
@@ -1648,8 +1669,10 @@
       container.innerHTML = appState.events.map(ev => {
         const statusClass = `status-${ev.status || 'info'}`;
         const icon = ev.icon || '📊';
-        const timeStr = ev.time_str || '';
-        const ago = timeAgo(ev.timestamp);
+        const epoch = getEventEpoch(ev);
+        const ago = timeAgo(epoch);
+        const exactTime = formatEventTime(epoch);
+        const exactDate = formatEventDate(epoch);
         const protoBadge = (ev.protocol || 'iot').toUpperCase();
         const hasMeta = ev.metadata && Object.keys(ev.metadata).length > 0;
         const metaJson = hasMeta ? JSON.stringify(ev.metadata, null, 2) : '';
@@ -1665,7 +1688,8 @@
                 </div>
                 <div style="display:flex; align-items:center; gap:6px;">
                   <span class="badge" style="font-size:0.65rem;">${protoBadge}</span>
-                  <span style="font-size:0.72rem; color:var(--text-subtle);">${ago}</span>
+                  <span style="font-size:0.72rem; color:var(--text-muted); font-weight:600;" title="${exactDate} ${exactTime}">${exactTime}</span>
+                  <span style="font-size:0.70rem; color:var(--text-subtle);">(${ago})</span>
                 </div>
               </div>
               <div class="event-detail">${escapeHtml(ev.detail || '')}</div>
@@ -1690,16 +1714,22 @@
         return;
       }
 
-      container.innerHTML = events.map(ev => `
+      container.innerHTML = events.map(ev => {
+        const epoch = getEventEpoch(ev);
+        return `
         <div style="display:flex; align-items:center; justify-content:space-between; padding:0.4rem 0; border-bottom:1px solid rgba(255,255,255,0.03); font-size:0.8rem;">
           <div style="display:flex; align-items:center; gap:8px;">
             <span>${ev.icon || '📊'}</span>
             <strong>${escapeHtml(ev.title || 'Event')}</strong>
             <span style="color:var(--text-muted);">(${escapeHtml(ev.device_name || 'Device')})</span>
           </div>
-          <span style="color:var(--text-subtle); font-size:0.72rem;">${timeAgo(ev.timestamp)}</span>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span style="color:var(--text-muted); font-size:0.72rem;">${formatEventTime(epoch)}</span>
+            <span style="color:var(--text-subtle); font-size:0.70rem;">(${timeAgo(epoch)})</span>
+          </div>
         </div>
-      `).join('');
+      `;
+      }).join('');
     }
 
     window.toggleEventJson = function(el) {

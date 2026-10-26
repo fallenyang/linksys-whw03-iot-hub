@@ -220,7 +220,23 @@ enforce_network_topology() {
             NET_CHANGED=1
         fi
 
-        # Ensure IPv6 DHCPv6/SLAAC client interfaces exist for wired and wireless Matter
+        # Ensure IPv4 and IPv6 client interfaces exist for dual 5GHz radios (High and Low)
+        if [ "$(uci get network.wwan.proto 2>/dev/null)" != "dhcp" ]; then
+            log "Configuring 5GHz High client interface 'wwan' (wlan-5gh)..."
+            uci set network.wwan=interface
+            uci set network.wwan.proto='dhcp'
+            uci set network.wwan.device='wlan-5gh'
+            uci set network.wwan.metric='10'
+            NET_CHANGED=1
+        fi
+        if [ "$(uci get network.wwan_low.proto 2>/dev/null)" != "dhcp" ]; then
+            log "Configuring 5GHz Low client interface 'wwan_low' (wlan-5gl)..."
+            uci set network.wwan_low=interface
+            uci set network.wwan_low.proto='dhcp'
+            uci set network.wwan_low.device='wlan-5gl'
+            uci set network.wwan_low.metric='20'
+            NET_CHANGED=1
+        fi
         if [ "$(uci get network.wwan6.proto 2>/dev/null)" != "dhcpv6" ]; then
             log "Configuring IPv6 client interface 'wwan6' for Matter & ZeroConf..."
             uci set network.wwan6=interface
@@ -228,6 +244,15 @@ enforce_network_topology() {
             uci set network.wwan6.proto='dhcpv6'
             uci set network.wwan6.reqaddress='try'
             uci set network.wwan6.reqprefix='auto'
+            NET_CHANGED=1
+        fi
+        if [ "$(uci get network.wwan_low6.proto 2>/dev/null)" != "dhcpv6" ]; then
+            log "Configuring IPv6 client interface 'wwan_low6'..."
+            uci set network.wwan_low6=interface
+            uci set network.wwan_low6.device='@wwan_low'
+            uci set network.wwan_low6.proto='dhcpv6'
+            uci set network.wwan_low6.reqaddress='try'
+            uci set network.wwan_low6.reqprefix='auto'
             NET_CHANGED=1
         fi
         if [ "$(uci get network.lan6.proto 2>/dev/null)" != "dhcpv6" ]; then

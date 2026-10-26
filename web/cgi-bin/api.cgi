@@ -644,12 +644,16 @@ def connect_5g_wifi(
     channel: int | None = None,
     radio: str | None = None,
 ) -> dict:
-    """Configure Linksys WHW03 Wi-Fi uplink strictly on 5GHz radios.
+    """Configure Linksys WHW03 Wi-Fi uplink across BOTH 5GHz radios simultaneously.
 
-    Routes dynamically to:
-      - radio0 (wlan-5gh) for 5GHz High channels (100-165)
-      - radio2 (wlan-5gl) for 5GHz Low channels (36-64)
-    Guarantees 2.4GHz radio1 remains disabled to prevent RF interference with Zigbee and BLE.
+    Simultaneously provisions:
+      - radio0 (wlan-5gh) for 5GHz High channels (100-165, e.g. 149)
+      - radio2 (wlan-5gl) for 5GHz Low channels (36-64, e.g. 36)
+    Both radios receive the exact same SSID and authentication credentials,
+    guaranteeing immediate connection regardless of whether the user's home AP
+    broadcasts on 5GHz Low or 5GHz High.
+    Uses 'sae-mixed' (WPA2-PSK / WPA3-SAE) with PMF to prevent RSNXE mismatch on modern Wi-Fi 6/6E routers.
+    Strictly mutes 2.4GHz radio1 to prevent RF interference with Zigbee and BLE.
     """
     if not ssid:
         return {"success": False, "error": "Missing SSID"}
@@ -670,51 +674,83 @@ def connect_5g_wifi(
     if target_channel and 36 <= target_channel <= 64:
         target_radio = "radio2"
         target_device = "wlan-5gl"
-        active_sta = "wireless.sta_5g_low"
-        inactive_sta = "wireless.sta_5g"
         band_desc = f"5GHz Low (Ch {target_channel})"
     elif target_channel and target_channel >= 100:
         target_radio = "radio0"
         target_device = "wlan-5gh"
-        active_sta = "wireless.sta_5g"
-        inactive_sta = "wireless.sta_5g_low"
         band_desc = f"5GHz High (Ch {target_channel})"
     else:
         if target_radio == "radio2":
             target_device = "wlan-5gl"
-            active_sta = "wireless.sta_5g_low"
-            inactive_sta = "wireless.sta_5g"
             band_desc = "5GHz Low"
         else:
             target_radio = "radio0"
             target_device = "wlan-5gh"
-            active_sta = "wireless.sta_5g"
-            inactive_sta = "wireless.sta_5g_low"
             band_desc = "5GHz High"
 
     # Enforce strict RF coexistence: 2.4GHz radio1 must be disabled
     run_uci(["set", "wireless.radio1.disabled=1"])
-    run_uci(["set", f"wireless.{target_radio}.disabled=0"])
 
-    # Configure active 5GHz STA interface
-    run_uci(["set", f"{active_sta}.disabled=0"])
-    run_uci(["set", f"{active_sta}.device={target_radio}"])
-    run_uci(["set", f"{active_sta}.ifname={target_device}"])
-    run_uci(["set", f"{active_sta}.network=wwan"])
-    run_uci(["set", f"{active_sta}.mode=sta"])
-    run_uci(["set", f"{active_sta}.ssid={ssid}"])
+    # Enable BOTH 5GHz radios (radio0: high band, radio2: low band)
+    run_uci(["set", "wireless.radio0.disabled=0"])
+    run_uci(["set", "wireless.radio2.disabled=0"])
+
+    enc = "sae-mixed" if key else "none"
+
+    # Configure 5GHz High STA (radio0 / wlan-5gh)
+    run_uci(["set", "wireless.sta_5g=wifi-iface"])
+    run_uci(["set", "wireless.sta_5g.device=radio0"])
+    run_uci(["set", "wireless.sta_5g.ifname=wlan-5gh"])
+    run_uci(["set", "wireless.sta_5g.network=wwan"])
+    run_uci(["set", "wireless.sta_5g.mode=sta"])
+    run_uci(["set", f"wireless.sta_5g.ssid={ssid}"])
+    run_uci(["set", f"wireless.sta_5g.encryption={enc}"])
     if key:
-        run_uci(["set", f"{active_sta}.key={key}"])
-        run_uci(["set", f"{active_sta}.encryption=psk2"])
+        run_uci(["set", f"wireless.sta_5g.key={key}"])
+        run_uci(["set", "wireless.sta_5g.ieee80211w=1"])
     else:
-        run_uci(["-q", "delete", f"{active_sta}.key"])
-        run_uci(["set", f"{active_sta}.encryption=none"])
+        run_uci(["-q", "delete", "wireless.sta_5g.key"])
+        run_uci(["-q", "delete", "wireless.sta_5g.ieee80211w"])
+    run_uci(["set", "wireless.sta_5g.disabled=0"])
 
-    # Disassociate / disable the inactive 5GHz STA
-    run_uci(["set", f"{inactive_sta}.disabled=1"])
+    # Configure 5GHz Low STA (radio2 / wlan-5gl)
+    run_uci(["set", "wireless.sta_5g_low=wifi-iface"])
+    run_uci(["set", "wireless.sta_5g_low.device=radio2"])
+    run_uci(["set", "wireless.sta_5g_low.ifname=wlan-5gl"])
+    run_uci(["set", "wireless.sta_5g_low.network=wwan_low"])
+    run_uci(["set", "wireless.sta_5g_low.mode=sta"])
+    run_uci(["set", f"wireless.sta_5g_low.ssid={ssid}"])
+    run_uci(["set", f"wireless.sta_5g_low.encryption={enc}"])
+    if key:
+        run_uci(["set", f"wireless.sta_5g_low.key={key}"])
+        run_uci(["set", "wireless.sta_5g_low.ieee80211w=1"])
+    else:
+        run_uci(["-q", "delete", "wireless.sta_5g_low.key"])
+        run_uci(["-q", "delete", "wireless.sta_5g_low.ieee80211w"])
+    run_uci(["set", "wireless.sta_5g_low.disabled=0"])
 
-    # Point OpenWrt network WWAN interface device to active physical STA device
-    run_uci(["set", f"network.wwan.device={target_device}"])
+    # Configure OpenWrt network interfaces for both radios
+    run_uci(["set", "network.wwan=interface"])
+    run_uci(["set", "network.wwan.proto=dhcp"])
+    run_uci(["set", "network.wwan.device=wlan-5gh"])
+    run_uci(["set", "network.wwan.metric=10"])
+
+    run_uci(["set", "network.wwan6=interface"])
+    run_uci(["set", "network.wwan6.device=@wwan"])
+    run_uci(["set", "network.wwan6.proto=dhcpv6"])
+    run_uci(["set", "network.wwan6.reqaddress=try"])
+    run_uci(["set", "network.wwan6.reqprefix=auto"])
+
+    run_uci(["set", "network.wwan_low=interface"])
+    run_uci(["set", "network.wwan_low.proto=dhcp"])
+    run_uci(["set", "network.wwan_low.device=wlan-5gl"])
+    run_uci(["set", "network.wwan_low.metric=20"])
+
+    run_uci(["set", "network.wwan_low6=interface"])
+    run_uci(["set", "network.wwan_low6.device=@wwan_low"])
+    run_uci(["set", "network.wwan_low6.proto=dhcpv6"])
+    run_uci(["set", "network.wwan_low6.reqaddress=try"])
+    run_uci(["set", "network.wwan_low6.reqprefix=auto"])
 
     run_uci(["commit", "wireless"])
     run_uci(["commit", "network"])
@@ -726,12 +762,13 @@ def connect_5g_wifi(
 
     return {
         "success": True,
-        "message": f"Connecting to {band_desc} network '{ssid}' via {target_radio} ({target_device})...",
+        "message": f"Configured dual 5GHz radios for network '{ssid}'. Connecting via {band_desc} ({target_radio})...",
         "radio": target_radio,
         "device": target_device,
         "band": band_desc,
         "ssid": ssid,
         "channel": target_channel,
+        "radios": ["radio0 (5GHz High)", "radio2 (5GHz Low)"],
     }
 
 
@@ -1013,6 +1050,11 @@ def main():
                 cur.execute(q, qp)
                 for r in cur.fetchall():
                     d = dict(r)
+                    if d.get("time_epoch") and isinstance(d["time_epoch"], int):
+                        d["timestamp"] = d["time_epoch"]
+                    elif isinstance(d.get("timestamp"), str) and d.get("timestamp", "").isdigit():
+                        d["timestamp"] = int(d["timestamp"])
+                        d["time_epoch"] = d["timestamp"]
                     if d.get("metadata") and isinstance(d["metadata"], str):
                         try:
                             d["metadata"] = json.loads(d["metadata"])

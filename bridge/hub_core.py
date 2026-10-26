@@ -302,22 +302,31 @@ class DeviceEventLogger:
         logger.info(f"[{protocol.upper()}] {title} ({device_name}): {detail}")
         return evt
 
-    def get_events(self, limit: int = 50, protocol: str | None = None) -> list[dict[str, Any]]:
+    def get_events(
+        self,
+        limit: int = 50,
+        protocol: str | None = None,
+        device_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Retrieve recent events from SQLite or memory."""
         with self._lock:
             try:
                 with self._get_connection() as conn:
                     cur = conn.cursor()
-                    if protocol:
-                        cur.execute(
-                            "SELECT * FROM events WHERE protocol = ? ORDER BY timestamp DESC LIMIT ?",
-                            (protocol.lower(), limit),
-                        )
-                    else:
-                        cur.execute(
-                            "SELECT * FROM events ORDER BY timestamp DESC LIMIT ?",
-                            (limit,),
-                        )
+                    q = "SELECT * FROM events"
+                    params: list[Any] = []
+                    clauses: list[str] = []
+                    if protocol and protocol.lower() != "all":
+                        clauses.append("protocol = ?")
+                        params.append(protocol.lower())
+                    if device_id:
+                        clauses.append("device_id = ?")
+                        params.append(str(device_id).lower())
+                    if clauses:
+                        q += " WHERE " + " AND ".join(clauses)
+                    q += " ORDER BY timestamp DESC LIMIT ?"
+                    params.append(limit)
+                    cur.execute(q, params)
                     rows = cur.fetchall()
                     if rows:
                         return [self._row_to_dict(r) for r in rows]
@@ -325,9 +334,54 @@ class DeviceEventLogger:
                 logger.debug(f"SQLite get_events query error: {e}")
 
             filtered = self.events
-            if protocol:
+            if protocol and protocol.lower() != "all":
                 filtered = [e for e in filtered if e.get("protocol") == protocol.lower()]
+            if device_id:
+                filtered = [e for e in filtered if str(e.get("device_id", "")).lower() == str(device_id).lower()]
             return filtered[:limit]
+
+    def get_stats(self) -> dict[str, Any]:
+        """Return event telemetry stats by protocol and total count."""
+        with self._lock:
+            try:
+                with self._get_connection() as conn:
+                    cur = conn.execute("SELECT COUNT(*) FROM events")
+                    total = cur.fetchone()[0]
+                    cur = conn.execute(
+                        "SELECT protocol, COUNT(*) FROM events GROUP BY protocol"
+                    )
+                    proto_counts = dict(cur.fetchall())
+                    cur = conn.execute(
+                        "SELECT status, COUNT(*) FROM events GROUP BY status"
+                    )
+                    status_counts = dict(cur.fetchall())
+                    return {
+                        "total_events": total,
+                        "by_protocol": proto_counts,
+                        "by_status": status_counts,
+                        "db_path": self.db_path,
+                    }
+            except Exception as e:
+                by_proto: dict[str, int] = {}
+                for ev in self.events:
+                    p = ev.get("protocol", "system")
+                    by_proto[p] = by_proto.get(p, 0) + 1
+                return {
+                    "total_events": len(self.events),
+                    "by_protocol": by_proto,
+                    "error": str(e),
+                }
+
+    def clear(self) -> None:
+        """Clear all events from SQLite and memory."""
+        with self._lock:
+            try:
+                with self._get_connection() as conn:
+                    conn.execute("DELETE FROM events")
+            except Exception as e:
+                logger.warning(f"SQLite clear failed: {e}")
+            self.events = []
+            self._save_events()
 
 
 class LocalAutomationEngine:

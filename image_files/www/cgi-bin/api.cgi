@@ -144,6 +144,7 @@ def get_matter_credentials() -> dict:
             res["status"] = "commissioned"
     except (OSError, subprocess.SubprocessError):
         pass
+    res["qr_payload"] = res["qr_code"]
     return res
 
 
@@ -382,6 +383,10 @@ def get_system_status() -> dict:
     p_active = hub_stat.get("permit_active", False) if hub_stat.get("success") else False
     p_rem = hub_stat.get("permit_remaining", 0) if hub_stat.get("success") else 0
 
+    matter_creds = get_matter_credentials()
+    matter_creds["status"] = "online" if matter_online else "offline"
+    matter_creds["target"] = "Eero Pro 6E / Alexa / Apple Home / Google Home"
+
     return {
         "system": {
             "model": "Linksys WHW03 V1",
@@ -410,11 +415,7 @@ def get_system_status() -> dict:
             "rootfs_free_mb": rootfs_free_mb,
             "rootfs_total_mb": rootfs_total_mb,
         },
-        "matter": {
-            "status": "online" if matter_online else "offline",
-            "port": 5540,
-            "target": "Eero Pro 6E / Alexa / Apple Home / Google Home",
-        },
+        "matter": matter_creds,
         "zigbee": {
             "status": "online" if zigbee_online else "offline",
             "chip": "Silicon Labs EM3581",

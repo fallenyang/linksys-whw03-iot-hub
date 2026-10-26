@@ -880,6 +880,7 @@ def get_services_status() -> dict:
             "app_key": sinric_cfg["app_key"],
             "app_secret": sinric_cfg["app_secret"],
             "running": sinric_running,
+            "enabled": sinric_running,
             "status": "online" if sinric_running else "offline",
         },
         "hub_core": {
@@ -1170,6 +1171,28 @@ def main():
         sock_res = query_hub_socket({"cmd": "status"})
         if sock_res.get("success"):
             disc = sock_res.get("discovered", [])
+        if not disc and os.path.exists("/data/opt/alpine/opt/zigbee2mqtt/data/database.db"):
+            try:
+                configured_ids = {d.get("id") for d in (cm.get_devices() if cm else [])}
+                with open("/data/opt/alpine/opt/zigbee2mqtt/data/database.db", "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            record = json.loads(line)
+                            ieee = record.get("ieeeAddr")
+                            if ieee and record.get("type") != "Coordinator" and ieee not in configured_ids:
+                                disc.append({
+                                    "ieee": ieee,
+                                    "model": record.get("modelId", "Zigbee Device"),
+                                    "type": "switch",
+                                    "manufacturer": record.get("manufName", "")
+                                })
+                        except (json.JSONDecodeError, KeyError):
+                            pass
+            except OSError:
+                pass
         output_json({"success": True, "discovered": disc})
 
     elif action in ("permit_join", "permit"):
@@ -1312,29 +1335,32 @@ def main():
         ).strip()
         dns = (params.get("dns", [""])[0] or body_json.get("dns", "")).strip()
 
-        if proto == "static":
-            if not ipaddr:
-                output_json(
-                    {"success": False, "error": "Static mode requires an IP address"},
-                    400,
-                )
-            run_uci(["set", f"network.{target_iface}.proto=static"])
-            run_uci(["set", f"network.{target_iface}.ipaddr={ipaddr}"])
-            run_uci(["set", f"network.{target_iface}.netmask={netmask}"])
-            if gateway:
-                run_uci(["set", f"network.{target_iface}.gateway={gateway}"])
+        if proto == "static" and not ipaddr:
+            output_json(
+                {"success": False, "error": "Static mode requires an IP address"},
+                400,
+            )
+
+        interfaces = ["wwan", "wwan_low"] if target_iface == "wwan" else [target_iface]
+        for ifc in interfaces:
+            if proto == "static":
+                run_uci(["set", f"network.{ifc}.proto=static"])
+                run_uci(["set", f"network.{ifc}.ipaddr={ipaddr}"])
+                run_uci(["set", f"network.{ifc}.netmask={netmask}"])
+                if gateway:
+                    run_uci(["set", f"network.{ifc}.gateway={gateway}"])
+                else:
+                    run_uci(["-q", "delete", f"network.{ifc}.gateway"])
+                if dns:
+                    run_uci(["set", f"network.{ifc}.dns={dns}"])
+                else:
+                    run_uci(["-q", "delete", f"network.{ifc}.dns"])
             else:
-                run_uci(["-q", "delete", f"network.{target_iface}.gateway"])
-            if dns:
-                run_uci(["set", f"network.{target_iface}.dns={dns}"])
-            else:
-                run_uci(["-q", "delete", f"network.{target_iface}.dns"])
-        else:
-            run_uci(["set", f"network.{target_iface}.proto=dhcp"])
-            run_uci(["-q", "delete", f"network.{target_iface}.ipaddr"])
-            run_uci(["-q", "delete", f"network.{target_iface}.netmask"])
-            run_uci(["-q", "delete", f"network.{target_iface}.gateway"])
-            run_uci(["-q", "delete", f"network.{target_iface}.dns"])
+                run_uci(["set", f"network.{ifc}.proto=dhcp"])
+                run_uci(["-q", "delete", f"network.{ifc}.ipaddr"])
+                run_uci(["-q", "delete", f"network.{ifc}.netmask"])
+                run_uci(["-q", "delete", f"network.{ifc}.gateway"])
+                run_uci(["-q", "delete", f"network.{ifc}.dns"])
 
         run_uci(["commit", "network"])
 
@@ -1466,6 +1492,17 @@ def main():
 
     elif action in ("restart_service", "restart"):
         svc = params.get("service", [""])[0] or body_json.get("service", "")
+        if svc == "reboot":
+            try:
+                subprocess.Popen(["sh", "-c", "sleep 1 && /sbin/reboot"])
+            except OSError:
+                pass
+            output_json(
+                {
+                    "success": True,
+                    "message": "Hub reboot initiated. Connection will resume in ~45 seconds.",
+                }
+            )
         mapping = {
             "zigbee": "/etc/init.d/ezsp-bridge",
             "matter": "/etc/init.d/matterbridge",
@@ -1493,11 +1530,11 @@ def main():
             }
         )
 
-    elif action == "get_logs":
+    elif action in ("get_logs", "logs"):
         logs = []
         try:
             p = subprocess.run(
-                ["logread", "-l", "30"],
+                ["logread", "-l", "50"],
                 check=False,
                 capture_output=True,
                 text=True,

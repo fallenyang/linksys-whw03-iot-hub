@@ -672,11 +672,11 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
     <div id="tab-devices" class="tab-panel">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-sm btn-outline active" onclick="filterDevices('all', this)">All (<span id="filter-all-count">0</span>)</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="filterDevices('zigbee', this)">Zigbee (<span id="filter-z-count">0</span>)</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="filterDevices('ble', this)">Bluetooth (<span id="filter-b-count">0</span>)</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="filterDevices('actuator', this)">Actuators</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="filterDevices('sensor', this)">Sensors</button>
+          <button type="button" class="btn btn-sm btn-outline dev-filter-pill active" onclick="filterDevices('all', this)">All (<span id="filter-all-count">0</span>)</button>
+          <button type="button" class="btn btn-sm btn-outline dev-filter-pill" onclick="filterDevices('zigbee', this)">Zigbee (<span id="filter-z-count">0</span>)</button>
+          <button type="button" class="btn btn-sm btn-outline dev-filter-pill" onclick="filterDevices('ble', this)">Bluetooth (<span id="filter-b-count">0</span>)</button>
+          <button type="button" class="btn btn-sm btn-outline dev-filter-pill" onclick="filterDevices('actuator', this)">Actuators</button>
+          <button type="button" class="btn btn-sm btn-outline dev-filter-pill" onclick="filterDevices('sensor', this)">Sensors</button>
         </div>
         <div style="display:flex; gap:8px; align-items:center;">
           <input type="text" id="device-search-input" class="form-input" style="padding:0.35rem 0.65rem; font-size:0.8rem; width:220px;" placeholder="🔍 Filter devices..." oninput="onDeviceSearch()">
@@ -796,10 +796,10 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
 
         <!-- Protocol Filter Pills -->
         <div style="display:flex; gap:6px; flex-wrap:wrap; padding-bottom:0.5rem; border-bottom:1px solid var(--border);">
-          <button type="button" class="btn btn-sm btn-outline active" onclick="filterEvents('all', this)">All Events</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="filterEvents('zigbee', this)">Zigbee</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="filterEvents('ble', this)">Bluetooth</button>
-          <button type="button" class="btn btn-sm btn-outline" onclick="filterEvents('cloud', this)">Voice / Cloud</button>
+          <button type="button" class="btn btn-sm btn-outline event-filter-pill active" onclick="filterEvents('all', this)">All Events</button>
+          <button type="button" class="btn btn-sm btn-outline event-filter-pill" onclick="filterEvents('zigbee', this)">Zigbee</button>
+          <button type="button" class="btn btn-sm btn-outline event-filter-pill" onclick="filterEvents('ble', this)">Bluetooth</button>
+          <button type="button" class="btn btn-sm btn-outline event-filter-pill" onclick="filterEvents('cloud', this)">Voice / Cloud</button>
         </div>
 
         <div id="events-stream-container" class="event-feed">
@@ -1025,7 +1025,7 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       <input type="hidden" id="rename-device-id">
       <div class="form-group">
         <label class="form-label" for="rename-device-input">New Friendly Name</label>
-        <input type="text" id="rename-device-input" class="form-input" placeholder="e.g. Kitchen Light">
+        <input type="text" id="rename-device-input" class="form-input" placeholder="e.g. Kitchen Light" onkeydown="if(event.key==='Enter') submitRename()">
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px;">
         <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('rename-modal')">Cancel</button>
@@ -1040,11 +1040,23 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       <h3 style="font-size:1.1rem; font-weight:700;">Add Local Automation</h3>
       <div class="form-group">
         <label class="form-label" for="rule-name-input">Rule Name</label>
-        <input type="text" id="rule-name-input" class="form-input" placeholder="e.g. Button toggles Desk Lamp">
+        <input type="text" id="rule-name-input" class="form-input" placeholder="e.g. Button toggles Desk Lamp" onkeydown="if(event.key==='Enter') submitAddRule()">
       </div>
       <div class="form-group">
         <label class="form-label" for="rule-trigger-dev">Trigger Device</label>
         <select id="rule-trigger-dev" class="form-select"></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="rule-trigger-event">Trigger Event / Condition</label>
+        <select id="rule-trigger-event" class="form-select">
+          <option value="any">Any Activity / State Change</option>
+          <option value="single">Button Press (Single Click)</option>
+          <option value="double">Button Press (Double Click)</option>
+          <option value="hold">Button Press (Long Press)</option>
+          <option value="motion">Motion Detected</option>
+          <option value="contact_open">Door/Window Opened</option>
+          <option value="contact_close">Door/Window Closed</option>
+        </select>
       </div>
       <div class="form-group">
         <label class="form-label" for="rule-action-dev">Action Device</label>
@@ -1056,6 +1068,7 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
           <option value="TOGGLE">Toggle State</option>
           <option value="ON">Turn ON</option>
           <option value="OFF">Turn OFF</option>
+          <option value="PRESS">Press / Pulse Bot</option>
         </select>
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px;">
@@ -1231,6 +1244,12 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
               updatePairingUI(true);
               startPairingCountdown();
             }
+          } else {
+            if (appState.pairingInterval) {
+              clearInterval(appState.pairingInterval);
+              appState.pairingInterval = null;
+              updatePairingUI(false);
+            }
           }
         } else {
           const hubBadge = document.getElementById('hub-status-badge');
@@ -1373,7 +1392,7 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
 
     function filterDevices(filterType, btnEl) {
       appState.filter = filterType;
-      document.querySelectorAll('#tab-devices .btn-outline').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('#tab-devices .dev-filter-pill').forEach(b => b.classList.remove('active'));
       if (btnEl) btnEl.classList.add('active');
       renderDevices();
     }
@@ -1381,6 +1400,24 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
     function onDeviceSearch() {
       appState.searchQuery = document.getElementById('device-search-input').value.trim().toLowerCase();
       renderDevices();
+    }
+
+    function isDeviceActuator(dev) {
+      const t = (dev.type || dev.model || '').toLowerCase();
+      const n = (dev.name || '').toLowerCase();
+      // Explicit non-actuators
+      if (['button', 'switch_button', 'remote', 'sensor', 'motion', 'pir', 'contact', 'door', 'window', 'temp', 'meter', 'climate', 'cube', 'vibration'].some(x => t.includes(x) || n.includes(x))) {
+        return false;
+      }
+      // Explicit actuators
+      if (['switch', 'plug', 'light', 'bulb', 'bot', 'relay', 'dimmer', 'outlet', 'actuator'].some(x => t.includes(x) || n.includes(x))) {
+        return true;
+      }
+      // Fallback check on attributes
+      if (dev.attributes && ('state' in dev.attributes) && !('action' in dev.attributes) && !('battery' in dev.attributes && !('brightness' in dev.attributes))) {
+        return true;
+      }
+      return false;
     }
 
     function getDeviceIcon(dev) {
@@ -1405,12 +1442,10 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         if (appState.filter === 'zigbee' && d.protocol !== 'zigbee') return false;
         if (appState.filter === 'ble' && d.protocol !== 'ble') return false;
         if (appState.filter === 'actuator') {
-          const t = (d.type || '').toLowerCase();
-          if (!['switch', 'plug', 'light', 'bot', 'actuator'].some(x => t.includes(x))) return false;
+          if (!isDeviceActuator(d)) return false;
         }
         if (appState.filter === 'sensor') {
-          const t = (d.type || '').toLowerCase();
-          if (!['motion', 'contact', 'door', 'temp', 'meter', 'climate', 'button'].some(x => t.includes(x))) return false;
+          if (isDeviceActuator(d)) return false;
         }
         // Search query
         if (q) {
@@ -1454,16 +1489,30 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
             ? `<span class="badge badge-warning"><span class="dot dot-live" style="background:var(--warning)"></span> 🚨 Motion Detected</span>`
             : `<span class="badge">💤 Idle / Clear</span>`);
         }
+        if (attrs.occupancy !== undefined && attrs.motion === undefined) {
+          telemBadges.push(attrs.occupancy
+            ? `<span class="badge badge-warning"><span class="dot dot-live" style="background:var(--warning)"></span> 🚨 Occupied</span>`
+            : `<span class="badge">💤 Clear</span>`);
+        }
         if (attrs.contact !== undefined) {
           telemBadges.push(attrs.contact === false
             ? `<span class="badge badge-warning">🚪 Door Open</span>`
             : `<span class="badge badge-online">🔒 Closed</span>`);
         }
+        if (attrs.action !== undefined && attrs.action !== null && attrs.action !== '') {
+          telemBadges.push(`<span class="badge badge-online">🔘 Action: ${escapeHtml(String(attrs.action))}</span>`);
+        } else if (attrs.click !== undefined && attrs.click !== null && attrs.click !== '') {
+          telemBadges.push(`<span class="badge badge-online">🔘 Click: ${escapeHtml(String(attrs.click))}</span>`);
+        }
         if (attrs.tempc !== undefined) {
           telemBadges.push(`<span class="badge badge-accent">🌡️ ${attrs.tempc}°C</span>`);
+        } else if (attrs.temperature !== undefined) {
+          telemBadges.push(`<span class="badge badge-accent">🌡️ ${attrs.temperature}°C</span>`);
         }
         if (attrs.hum !== undefined) {
           telemBadges.push(`<span class="badge">💧 ${attrs.hum}%</span>`);
+        } else if (attrs.humidity !== undefined) {
+          telemBadges.push(`<span class="badge">💧 ${attrs.humidity}%</span>`);
         }
         if (attrs.battery !== undefined) {
           telemBadges.push(`<span class="badge">🔋 ${attrs.battery}%</span>`);
@@ -1473,19 +1522,20 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         }
 
         // Action controls
-        const isActuator = ['switch', 'plug', 'light', 'bot', 'relay'].some(x => devType.includes(x)) || !telemBadges.length;
-        const isPulseBot = devType.includes('bot');
+        const isActuator = isDeviceActuator(dev);
+        const isPulseBot = devType.includes('bot') || (dev.profile || '').includes('switchbot');
+        const encodedId = encodeURIComponent(dev.id);
 
         return `
           <div class="device-tile">
             <div class="tile-top">
               <div class="dev-icon-circle">${devIcon}</div>
               <div class="tile-info">
-                <div class="tile-name" onclick="openRenameModal('${dev.id}', '${escapeHtml(dev.name)}')">
+                <div class="tile-name" onclick="openRenameModal('${encodedId}')">
                   ${escapeHtml(dev.name)} <span style="font-size:0.75rem; color:var(--text-subtle);">✎</span>
                 </div>
                 <div class="tile-meta">${escapeHtml(dev.vendor || 'Generic')} • ${escapeHtml(dev.model || dev.type || 'Smart Device')}</div>
-                <div class="tile-meta" style="font-family:monospace; font-size:0.68rem; color:var(--text-subtle);">${dev.id}</div>
+                <div class="tile-meta" style="font-family:monospace; font-size:0.68rem; color:var(--text-subtle);">${escapeHtml(dev.id)}</div>
               </div>
               <span class="badge ${isZigbee ? 'badge-accent' : 'badge-online'}">${isZigbee ? 'Zigbee 3.0' : 'BLE 5.0'}</span>
             </div>
@@ -1500,17 +1550,17 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
               </span>
               <div style="display:flex; align-items:center; gap:8px;">
                 ${isPulseBot ? `
-                  <button type="button" class="btn btn-outline btn-sm" onclick="triggerActuator('${dev.id}', 'press')">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="triggerActuator('${encodedId}', 'press')">
                     ⚡ Press
                   </button>
                 ` : ''}
                 ${isActuator ? `
                   <label class="switch" title="Toggle On/Off">
-                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleDevice('${dev.id}', this.checked)">
+                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleDevice('${encodedId}', this.checked)">
                     <span class="slider"></span>
                   </label>
                 ` : ''}
-                <button type="button" class="btn btn-danger btn-sm" onclick="deleteDevice('${dev.id}')" title="Unpair Device">🗑️</button>
+                <button type="button" class="btn btn-danger btn-sm" onclick="deleteDevice('${encodedId}')" title="Unpair Device">🗑️</button>
               </div>
             </div>
           </div>
@@ -1518,7 +1568,8 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       }).join('');
     }
 
-    window.toggleDevice = async function(devId, isChecked) {
+    window.toggleDevice = async function(devIdEncoded, isChecked) {
+      const devId = decodeURIComponent(devIdEncoded);
       const state = isChecked ? 'ON' : 'OFF';
       try {
         await fetch(`/cgi-bin/api.cgi?action=set_device_state&id=${encodeURIComponent(devId)}&state=${state}`);
@@ -1528,7 +1579,8 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       }
     };
 
-    window.triggerActuator = async function(devId, action) {
+    window.triggerActuator = async function(devIdEncoded, action) {
+      const devId = decodeURIComponent(devIdEncoded);
       try {
         await fetch(`/cgi-bin/api.cgi?action=set_device_state&id=${encodeURIComponent(devId)}&act=${encodeURIComponent(action)}`);
         setTimeout(fetchStatus, 500);
@@ -1537,10 +1589,17 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       }
     };
 
-    window.openRenameModal = function(id, currentName) {
-      document.getElementById('rename-device-id').value = id;
-      document.getElementById('rename-device-input').value = currentName;
-      document.getElementById('rename-modal').classList.add('active');
+    window.openRenameModal = function(devIdEncoded) {
+      const devId = decodeURIComponent(devIdEncoded);
+      const dev = (appState.devices || []).find(d => String(d.id) === String(devId));
+      const currentName = dev ? (dev.name || dev.id) : devId;
+      document.getElementById('rename-device-id').value = devId;
+      const input = document.getElementById('rename-device-input');
+      if (input) {
+        input.value = currentName;
+        document.getElementById('rename-modal').classList.add('active');
+        setTimeout(() => { input.focus(); input.select(); }, 50);
+      }
     };
 
     async function submitRename() {
@@ -1552,9 +1611,12 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       fetchStatus();
     }
 
-    window.deleteDevice = async function(id) {
-      if (!confirm(`Unpair and remove device ${id}?`)) return;
-      await fetch(`/cgi-bin/api.cgi?action=delete_device&id=${encodeURIComponent(id)}`);
+    window.deleteDevice = async function(devIdEncoded) {
+      const devId = decodeURIComponent(devIdEncoded);
+      const dev = (appState.devices || []).find(d => String(d.id) === String(devId));
+      const displayName = dev ? (dev.name || dev.id) : devId;
+      if (!confirm(`Unpair and remove device '${displayName}' (${devId})?`)) return;
+      await fetch(`/cgi-bin/api.cgi?action=delete_device&id=${encodeURIComponent(devId)}`);
       fetchStatus();
     };
 
@@ -1686,7 +1748,8 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       try {
         const res = await fetch('/cgi-bin/api.cgi?action=ble_scan').then(r => r.json());
         if (res.success && res.devices && res.devices.length > 0) {
-          container.innerHTML = res.devices.map(d => {
+          appState.bleDiscovered = res.devices;
+          container.innerHTML = res.devices.map((d, idx) => {
             const mac = d.mac || d.address;
             const name = d.name || 'Unknown BLE Device';
             const model = d.model || (d.type ? `BLE ${d.type}` : 'Bluetooth Beacon');
@@ -1697,12 +1760,12 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
                   <div class="dev-icon-circle">📡</div>
                   <div>
                     <div style="font-weight:700; font-size:0.9rem;">${escapeHtml(name)}</div>
-                    <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(model)} • <span style="font-family:monospace;">${mac}</span></div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(model)} • <span style="font-family:monospace;">${escapeHtml(mac)}</span></div>
                     <div style="font-size:0.72rem; color:var(--accent);">Signal: ${rssi} dBm 📶</div>
                   </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
-                  <button type="button" class="btn btn-primary btn-sm" onclick="quickAddBleDevice('${mac}', '${escapeHtml(name)}')">
+                  <button type="button" class="btn btn-primary btn-sm" onclick="quickAddBleDeviceByIndex(${idx})">
                     + Add to Hub &amp; Matter
                   </button>
                 </div>
@@ -1723,14 +1786,44 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       }
     }
 
-    window.quickAddBleDevice = async function(mac, defaultName) {
-      const name = prompt('Friendly Name for this device:', defaultName) || defaultName;
+    window.quickAddBleDeviceByIndex = async function(idx) {
+      const d = appState.bleDiscovered && appState.bleDiscovered[idx];
+      if (!d) return;
+      const mac = d.mac || d.address;
+      const defaultName = d.name || `BLE Device ${mac.replace(/[:\-]/g, '').slice(-4)}`;
+      const name = prompt('Friendly Name for this device:', defaultName);
+      if (name === null) return;
+      const finalName = name.trim() || defaultName;
+      const devType = d.type || 'switch';
+      const profile = d.profile || 'switchbot';
+
       await fetch('/cgi-bin/api.cgi?action=save_device', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: mac, mac: mac, protocol: 'ble', name: name, type: 'switch', profile: 'switchbot' })
+        body: JSON.stringify({
+          id: mac,
+          mac: mac,
+          protocol: 'ble',
+          name: finalName,
+          type: devType,
+          profile: profile
+        })
       });
-      alert(`Device '${name}' added! Now exposed to Matterbridge.`);
+      alert(`Device '${finalName}' added! Now exposed to Matterbridge.`);
+      switchTab('tab-devices', document.querySelectorAll('.tab-btn')[1]);
+      fetchStatus();
+    };
+
+    window.quickAddBleDevice = async function(mac, defaultName) {
+      const name = prompt('Friendly Name for this device:', defaultName);
+      if (name === null) return;
+      const finalName = name.trim() || defaultName;
+      await fetch('/cgi-bin/api.cgi?action=save_device', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: mac, mac: mac, protocol: 'ble', name: finalName, type: 'switch', profile: 'switchbot' })
+      });
+      alert(`Device '${finalName}' added! Now exposed to Matterbridge.`);
       switchTab('tab-devices', document.querySelectorAll('.tab-btn')[1]);
       fetchStatus();
     };
@@ -1741,7 +1834,7 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
 
     function filterEvents(proto, btnEl) {
       appState.eventFilter = proto;
-      document.querySelectorAll('#tab-events .btn-outline').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('#tab-events .event-filter-pill').forEach(b => b.classList.remove('active'));
       if (btnEl) btnEl.classList.add('active');
       fetchEvents();
     }
@@ -1903,62 +1996,131 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         return;
       }
 
-      container.innerHTML = appState.automations.map(rule => `
-        <div class="card" style="padding:1rem; flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-          <div>
-            <div style="font-weight:700; font-size:0.95rem;">${escapeHtml(rule.name || rule.id)}</div>
-            <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">
-              IF [${escapeHtml(rule.trigger?.device || 'Trigger')}] ➔ THEN [${escapeHtml(rule.action?.device || 'Target')}: ${escapeHtml(rule.action?.state || 'TOGGLE')}]
+      container.innerHTML = appState.automations.map(rule => {
+        const trigDev = rule.trigger?.device || rule.trigger?.device_id || rule.trigger?.target || 'Any Device';
+        let trigCond = 'Any Activity';
+        if (rule.trigger?.property) {
+          const prop = rule.trigger.property;
+          const val = rule.trigger.value;
+          if (prop === 'action') trigCond = `Button: ${val}`;
+          else if (prop === 'motion') trigCond = 'Motion Detected';
+          else if (prop === 'contact') trigCond = val ? 'Door Closed' : 'Door Opened';
+          else trigCond = `${prop}=${val}`;
+        } else if (rule.trigger?.state) {
+          trigCond = rule.trigger.state === 'motion' ? 'Motion Detected' : `Action: ${rule.trigger.state}`;
+        }
+
+        const actDev = (rule.actions && rule.actions[0]?.target) || (rule.actions && rule.actions[0]?.device) || rule.action?.device || rule.action?.target || 'Target';
+        const actVal = (rule.actions && (rule.actions[0]?.value || rule.actions[0]?.state)) || rule.action?.state || rule.action?.value || 'TOGGLE';
+        const ruleId = rule.id || rule.name;
+        const encodedId = encodeURIComponent(ruleId);
+
+        return `
+          <div class="card" style="padding:1rem; flex-direction:row; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+            <div>
+              <div style="font-weight:700; font-size:0.95rem;">${escapeHtml(rule.name || ruleId)}</div>
+              <div style="font-size:0.75rem; color:var(--text-muted); margin-top:2px;">
+                IF [<strong>${escapeHtml(trigDev)}</strong> ➔ <em>${escapeHtml(trigCond)}</em>] THEN [<strong>${escapeHtml(actDev)}</strong>: <code>${escapeHtml(actVal)}</code>]
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:12px;">
+              <label class="switch" title="Enable / Disable Rule">
+                <input type="checkbox" ${rule.enabled !== false ? 'checked' : ''} onchange="toggleAutomationRule('${encodedId}', this.checked)">
+                <span class="slider"></span>
+              </label>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteAutomationRule('${encodedId}')" title="Delete Rule">🗑️</button>
             </div>
           </div>
-          <div style="display:flex; align-items:center; gap:12px;">
-            <label class="switch">
-              <input type="checkbox" ${rule.enabled !== false ? 'checked' : ''} onchange="toggleAutomationRule('${rule.id}', this.checked)">
-              <span class="slider"></span>
-            </label>
-            <button type="button" class="btn btn-danger btn-sm" onclick="deleteAutomationRule('${rule.id}')">🗑️</button>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
     function openAddRuleModal() {
       const trigSel = document.getElementById('rule-trigger-dev');
       const actSel = document.getElementById('rule-action-dev');
-      const opts = appState.devices.map(d => `<option value="${escapeHtml(d.name || d.id)}">${escapeHtml(d.name || d.id)} (${d.protocol})</option>`).join('');
+      const opts = appState.devices.map(d => `<option value="${escapeHtml(d.name || d.id)}">${escapeHtml(d.name || d.id)} (${d.protocol.toUpperCase()})</option>`).join('');
       trigSel.innerHTML = opts || '<option value="">No devices available</option>';
       actSel.innerHTML = opts || '<option value="">No devices available</option>';
+      document.getElementById('rule-name-input').value = '';
       document.getElementById('rule-modal').classList.add('active');
+      setTimeout(() => {
+        const inp = document.getElementById('rule-name-input');
+        if (inp) inp.focus();
+      }, 50);
     }
 
     async function submitAddRule() {
-      const name = document.getElementById('rule-name-input').value.trim() || 'Rule ' + Date.now();
+      const nameInp = document.getElementById('rule-name-input');
+      const name = nameInp ? nameInp.value.trim() : '';
       const trig = document.getElementById('rule-trigger-dev').value;
+      const trigEvt = document.getElementById('rule-trigger-event').value;
       const act = document.getElementById('rule-action-dev').value;
       const state = document.getElementById('rule-action-state').value;
-      if (!trig || !act) return;
+      if (!trig || !act) {
+        alert('Please select both a trigger device and an action device.');
+        return;
+      }
 
-      await fetch('/cgi-bin/api.cgi?action=save_automation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name,
-          enabled: true,
-          trigger: { device: trig, state: 'motion' },
-          action: { device: act, state: state }
-        })
-      });
-      closeModal('rule-modal');
-      fetchStatus();
+      let triggerObj = { device: trig };
+      if (trigEvt === 'single' || trigEvt === 'double' || trigEvt === 'hold') {
+        triggerObj.property = 'action';
+        triggerObj.value = trigEvt;
+      } else if (trigEvt === 'motion') {
+        triggerObj.property = 'motion';
+        triggerObj.value = true;
+      } else if (trigEvt === 'contact_open') {
+        triggerObj.property = 'contact';
+        triggerObj.value = false;
+      } else if (trigEvt === 'contact_close') {
+        triggerObj.property = 'contact';
+        triggerObj.value = true;
+      } else {
+        triggerObj.property = 'action';
+        triggerObj.value = 'any';
+      }
+
+      const finalName = name || `${trig} ${trigEvt} -> ${act}`;
+
+      const payload = {
+        name: finalName,
+        enabled: true,
+        trigger: triggerObj,
+        actions: [{
+          target: act,
+          device: act,
+          value: state,
+          state: state
+        }],
+        action: { device: act, state: state }
+      };
+
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=save_automation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).then(r => r.json());
+
+        if (res.success) {
+          closeModal('rule-modal');
+          fetchStatus();
+        } else {
+          alert('Save rule error: ' + (res.error || 'Failed'));
+        }
+      } catch (e) {
+        alert('Save rule failed: ' + e);
+      }
     }
 
-    window.toggleAutomationRule = async function(ruleId, isChecked) {
+    window.toggleAutomationRule = async function(ruleIdEncoded, isChecked) {
+      const ruleId = decodeURIComponent(ruleIdEncoded);
       await fetch(`/cgi-bin/api.cgi?action=toggle_automation&id=${encodeURIComponent(ruleId)}&enabled=${isChecked}`);
       fetchStatus();
     };
 
-    window.deleteAutomationRule = async function(ruleId) {
-      if (!confirm(`Delete automation rule?`)) return;
+    window.deleteAutomationRule = async function(ruleIdEncoded) {
+      const ruleId = decodeURIComponent(ruleIdEncoded);
+      if (!confirm(`Delete automation rule '${ruleId}'?`)) return;
       await fetch(`/cgi-bin/api.cgi?action=delete_automation&id=${encodeURIComponent(ruleId)}`);
       fetchStatus();
     };
@@ -1975,6 +2137,10 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
           if (s.sinricpro) {
             document.getElementById('sinric-app-key').value = s.sinricpro.app_key || '';
             document.getElementById('sinric-app-secret').value = s.sinricpro.app_secret || '';
+            const toggle = document.getElementById('sinric-enable-toggle');
+            if (toggle) {
+              toggle.checked = s.sinricpro.enabled !== undefined ? !!s.sinricpro.enabled : !!s.sinricpro.running;
+            }
             const badge = document.getElementById('sinric-status-badge');
             if (badge) {
               if (s.sinricpro.running) {
@@ -2030,35 +2196,57 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         const res = await fetch('/cgi-bin/api.cgi?action=get_network').then(r => r.json());
         if (res.success && res.network) {
           const net = res.network;
-          const iface = document.getElementById('net-interface-sel').value;
+          appState.network = net;
+          const ifaceSel = document.getElementById('net-interface-sel');
+          const iface = ifaceSel ? ifaceSel.value : 'wwan';
           const target = net[iface] || {};
           const sum = document.getElementById('current-net-summary');
           if (sum) {
             sum.textContent = `Current: ${target.ip || 'None'} (${(target.proto || 'dhcp').toUpperCase()}) on ${target.device || iface}`;
           }
           const ipv6El = document.getElementById('current-net-ipv6');
-          if (ipv6El && target.ipv6) {
-            ipv6El.textContent = `IPv6: ${target.ipv6}`;
+          if (ipv6El) {
+            ipv6El.textContent = target.ipv6 ? `IPv6: ${target.ipv6}` : '';
           }
+
+          // Pre-fill form inputs with target interface config
+          const protoSel = document.getElementById('net-proto-sel');
+          const protoVal = (target.proto || 'dhcp').toLowerCase();
+          if (protoSel) {
+            protoSel.value = protoVal === 'static' ? 'static' : 'dhcp';
+            onNetworkProtoChange();
+          }
+          if (target.ip) document.getElementById('net-ip-input').value = target.ip;
+          if (target.netmask) document.getElementById('net-mask-input').value = target.netmask;
+          if (target.gateway) document.getElementById('net-gw-input').value = target.gateway;
+          if (target.dns) {
+            document.getElementById('net-dns-input').value = Array.isArray(target.dns) ? target.dns.join(' ') : target.dns;
+          }
+
+          // Wi-Fi Status Bar
           const wifiSsid = document.getElementById('current-wifi-ssid');
           const forgetBtn = document.getElementById('forget-wifi-btn');
           const sigBadge = document.getElementById('current-wifi-sig-badge');
           const ipVal = document.getElementById('current-wifi-ip-val');
-          const currentSsid = net.wwan?.ssid;
+          const currentSsid = net.wwan?.ssid || net.wwan_low?.ssid;
           const isConnected = currentSsid && currentSsid !== 'Not connected' && currentSsid !== 'ScanningOnly' && currentSsid !== 'unknown';
 
           if (wifiSsid) wifiSsid.textContent = isConnected ? currentSsid : 'Not connected';
           if (forgetBtn) forgetBtn.style.display = isConnected ? 'inline-flex' : 'none';
           if (sigBadge) {
-            if (isConnected && net.wwan?.signal) {
+            const sig = net.wwan?.signal || net.wwan_low?.signal;
+            if (isConnected && sig) {
               sigBadge.style.display = 'inline-flex';
-              sigBadge.textContent = `${net.wwan.signal} dBm`;
+              sigBadge.textContent = `${sig} dBm`;
+              const sigNum = parseInt(sig, 10);
+              sigBadge.className = sigNum >= -65 ? 'badge badge-online' : sigNum >= -78 ? 'badge badge-accent' : 'badge badge-warning';
             } else {
               sigBadge.style.display = 'none';
             }
           }
+          const activeIp = net.wwan?.ip || net.wwan_low?.ip;
           if (ipVal) {
-            ipVal.textContent = (isConnected && net.wwan?.ip) ? `IP: ${net.wwan.ip}` : '';
+            ipVal.textContent = (isConnected && activeIp) ? `IP: ${activeIp}` : '';
           }
         }
       } catch (e) {
@@ -2112,13 +2300,14 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       try {
         const res = await fetch('/cgi-bin/api.cgi?action=wifi_scan').then(r => r.json());
         if (res.success && res.networks && res.networks.length > 0) {
-          list.innerHTML = res.networks.map(n => `
+          appState.scannedNetworks = res.networks;
+          list.innerHTML = res.networks.map((n, idx) => `
             <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg); padding:8px 12px; border-radius:6px; border:1px solid var(--border);">
               <div>
                 <strong style="font-size:0.85rem;">${escapeHtml(n.ssid)}</strong>
-                <div style="font-size:0.72rem; color:var(--text-muted);">${n.band} • Channel ${n.channel} • Signal: ${n.signal} dBm</div>
+                <div style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(n.band || '5GHz')} • Channel ${n.channel} • Signal: ${n.signal} dBm</div>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" onclick="selectWifi('${escapeHtml(n.ssid)}', ${n.channel}, '${n.radio}')">
+              <button type="button" class="btn btn-outline btn-sm" onclick="selectWifiByIndex(${idx})">
                 Connect
               </button>
             </div>
@@ -2130,6 +2319,18 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         list.innerHTML = `<div style="padding:1rem; color:var(--danger);">Scan failed: ${e}</div>`;
       }
     }
+
+    window.selectWifiByIndex = function(idx) {
+      const n = appState.scannedNetworks && appState.scannedNetworks[idx];
+      if (!n) return;
+      document.getElementById('wifi-join-ssid').value = n.ssid;
+      document.getElementById('wifi-join-channel').value = n.channel;
+      document.getElementById('wifi-join-radio').value = n.radio;
+      document.getElementById('wifi-join-desc').textContent = `Target: ${n.ssid} (Ch ${n.channel} on ${n.radio || '5GHz'})`;
+      document.getElementById('wifi-connect-box').style.display = 'flex';
+      const keyInp = document.getElementById('wifi-join-key');
+      if (keyInp) { keyInp.value = ''; keyInp.focus(); }
+    };
 
     window.selectWifi = function(ssid, channel, radio) {
       document.getElementById('wifi-join-ssid').value = ssid;
@@ -2208,12 +2409,28 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       const box = document.getElementById('terminal-logs');
       box.textContent = 'Fetching logs…';
       try {
-        const res = await fetch('/cgi-bin/api.cgi?action=logs').then(r => r.text());
-        box.textContent = res || 'No recent log messages.';
+        const res = await fetch('/cgi-bin/api.cgi?action=logs').then(r => r.json());
+        if (res.success && Array.isArray(res.logs)) {
+          box.textContent = res.logs.join('\n') || 'No recent log messages.';
+        } else if (typeof res === 'string') {
+          box.textContent = res || 'No recent log messages.';
+        } else {
+          box.textContent = JSON.stringify(res, null, 2);
+        }
+        box.scrollTop = box.scrollHeight;
       } catch (e) {
         box.textContent = 'Error loading logs: ' + e;
       }
     }
+
+    // Keyboard accessibility: dismiss modals with Escape key
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-overlay.active').forEach(modal => {
+          modal.classList.remove('active');
+        });
+      }
+    });
 
     // Initial load: render default Matter QR code immediately
     drawMatterQR('MT:Y.K90AFN009WY54L010');

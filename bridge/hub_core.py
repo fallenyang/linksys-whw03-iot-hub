@@ -496,6 +496,9 @@ class LocalAutomationEngine:
         executed = []
         for rule in matching_rules:
             actions = rule.get("actions", [])
+            if not actions and "action" in rule:
+                act = rule["action"]
+                actions = [act] if isinstance(act, dict) else []
             self.execute_actions(actions, rule=rule, trigger_event=event)
             executed.append(rule)
         return executed
@@ -510,7 +513,7 @@ class LocalAutomationEngine:
         if t_proto != "any" and t_proto != e_proto:
             return False
 
-        t_dev = str(trigger.get("device_id") or trigger.get("target") or "").lower()
+        t_dev = str(trigger.get("device_id") or trigger.get("target") or trigger.get("device") or "").lower()
         e_dev_id = str(event.get("device_id") or "").lower()
         e_dev_name = str(event.get("device_name") or "").lower()
         if t_dev and t_dev != "any":
@@ -521,13 +524,20 @@ class LocalAutomationEngine:
 
         t_prop = trigger.get("property")
         t_val = trigger.get("value")
-        if t_prop:
+        if not t_prop and "state" in trigger:
+            t_prop = "motion" if trigger["state"] == "motion" else "action"
+            t_val = trigger["state"]
+
+        if t_prop and t_val not in (None, "any", "ANY"):
             e_val = event.get(t_prop)
             if e_val is None and t_prop == "action":
                 e_val = event.get("value")
-            if t_val is not None:
-                if str(e_val).lower() != str(t_val).lower():
-                    return False
+            if e_val is None and t_prop == "motion":
+                e_val = event.get("occupancy") if event.get("occupancy") is not None else event.get("motion")
+            if e_val is None and t_prop == "contact":
+                e_val = event.get("contact")
+            if str(e_val).lower() != str(t_val).lower():
+                return False
 
         conditions = rule.get("conditions", [])
         for cond in conditions:
@@ -557,15 +567,15 @@ class LocalAutomationEngine:
 
         for act in actions:
             act_type = str(act.get("type", "")).lower()
-            target = act.get("target", "")
-            val = act.get("value")
+            target = act.get("target") or act.get("device", "")
+            val = act.get("value") if act.get("value") is not None else act.get("state")
             try:
                 if act_type in (
                     "ble_bot", "switchbot_bot", "switch", "ble_bulb", "ble_plug", "ble_actuator"
-                ):
+                ) or (not act_type and ":" in target):
                     action = act.get("command") or act.get("action")
                     if not action:
-                        action = "on" if val in (True, "on", "true", 1) else ("off" if val in (False, "off", "false", 0) else "press")
+                        action = "on" if val in (True, "on", "true", 1, "ON") else ("off" if val in (False, "off", "false", 0, "OFF") else "press")
 
                     # Publish command to local BLE bridge topic
                     if self.hub and getattr(self.hub, "mqtt_client", None) and self.hub.mqtt_client.client:
@@ -574,13 +584,17 @@ class LocalAutomationEngine:
                         self.hub.mqtt_client.client.publish(cmd_topic, payload)
                         logger.info(f"[Automation] Dispatched BLE command {target} -> {action}")
 
-                elif act_type in ("zigbee_set", "zigbee_switch", "light"):
-                    st = val in (True, "on", "true", 1)
+                elif act_type in ("zigbee_set", "zigbee_switch", "light") or not act_type:
+                    if str(val).upper() in ("TOGGLE", "PRESS"):
+                        st_cmd = "TOGGLE"
+                    else:
+                        st = val in (True, "on", "true", 1, "ON")
+                        st_cmd = "ON" if st else "OFF"
                     if self.hub and getattr(self.hub, "mqtt_client", None) and self.hub.mqtt_client.client:
                         topic = f"zigbee2mqtt/{target}/set"
-                        payload = json.dumps({"state": "ON" if st else "OFF"})
+                        payload = json.dumps({"state": st_cmd})
                         self.hub.mqtt_client.client.publish(topic, payload)
-                        logger.info(f"[Automation] Dispatched Zigbee set {target} -> state={st}")
+                        logger.info(f"[Automation] Dispatched Zigbee set {target} -> state={st_cmd}")
 
                 elif act_type == "mqtt_publish":
                     topic = act.get("topic", "iot-hub/custom")
@@ -724,6 +738,10 @@ class LocalMQTTClient:
                     "device_name": dev_name,
                     "action": raw_action,
                     "state": data.get("state"),
+                    "motion": data.get("occupancy") if "occupancy" in data else data.get("motion"),
+                    "occupancy": data.get("occupancy"),
+                    "contact": data.get("contact"),
+                    **data,
                     "raw_data": data,
                 }
                 if hasattr(hub, "automation_engine") and hub.automation_engine:

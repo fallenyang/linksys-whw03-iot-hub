@@ -14,9 +14,8 @@ config wifi-iface 'sta_5g'
 	option network 'wwan'
 	option mode 'sta'
 	option ifname 'wlan-5gh'
-	option ssid 'Linksys-Uplink-High5G'
 	option encryption 'none'
-	option disabled '0'
+	option disabled '1'
 
 # Radio 1: IPQ4019 integrated 2.4GHz Wi-Fi (Channels 1-13)
 # Strictly DISABLED by default for RF coexistence with Silicon Labs EM3581
@@ -42,9 +41,8 @@ config wifi-device 'radio2'
 
 config wifi-iface 'sta_5g_low'
 	option device 'radio2'
-	option network 'wwan'
+	option network 'wwan_low'
 	option mode 'sta'
 	option ifname 'wlan-5gl'
-	option ssid 'Linksys-Uplink-Low5G'
 	option encryption 'none'
 	option disabled '1'

@@ -944,9 +944,18 @@
           <span><strong>RF Coexistence Active:</strong> 2.4GHz Wi-Fi radio is disabled by default to eliminate RF collisions and maximize Zigbee 3.0 &amp; BLE 5.0 stability. Uplink is strictly routed via Dual 5GHz radios.</span>
         </div>
 
-        <p style="font-size:0.8rem; color:var(--text-muted);">
-          Current Wi-Fi: <strong id="current-wifi-ssid">—</strong> (<span id="current-wifi-sig">—</span>)
-        </p>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0 12px 0; padding:10px 14px; background:rgba(255,255,255,0.02); border:1px solid var(--border); border-radius:var(--radius-sm);">
+          <div style="display:flex; align-items:center; gap:8px; font-size:0.85rem; flex-wrap:wrap;">
+            <span>📶</span>
+            <span style="color:var(--text-muted);">Current Network:</span>
+            <strong id="current-wifi-ssid" style="color:var(--text);">—</strong>
+            <span id="current-wifi-sig-badge" class="badge" style="display:none; font-size:0.7rem;">—</span>
+            <span id="current-wifi-ip-val" style="font-size:0.78rem; color:var(--accent);"></span>
+          </div>
+          <button type="button" id="forget-wifi-btn" class="btn btn-outline btn-sm" style="display:none; color:var(--danger); border-color:rgba(239,68,68,0.4);" onclick="forgetWifi()">
+            🗑️ Forget Network
+          </button>
+        </div>
 
         <div id="wifi-scan-list" style="display:none; flex-direction:column; gap:0.5rem; max-height:220px; overflow-y:auto; margin-top:0.5rem;"></div>
 
@@ -1190,6 +1199,13 @@
       if (upSsid) upSsid.textContent = `SSID: ${data.system.uplink_5g_ssid || '—'}`;
       const ethIp = document.getElementById('eth-ip-val');
       if (ethIp) ethIp.textContent = data.system.ethernet_wan_ip || '—';
+
+      const forgetBtn = document.getElementById('forget-wifi-btn');
+      const wifiSsid = document.getElementById('current-wifi-ssid');
+      const activeSsid = data.system.uplink_5g_ssid;
+      const isConnected = activeSsid && activeSsid !== '—' && activeSsid !== 'Disconnected' && activeSsid !== 'ScanningOnly' && activeSsid !== 'unknown';
+      if (wifiSsid && isConnected) wifiSsid.textContent = activeSsid;
+      if (forgetBtn) forgetBtn.style.display = isConnected ? 'inline-flex' : 'none';
     }
 
     function renderMatter(data) {
@@ -1896,9 +1912,25 @@
             ipv6El.textContent = `IPv6: ${target.ipv6}`;
           }
           const wifiSsid = document.getElementById('current-wifi-ssid');
-          if (wifiSsid) wifiSsid.textContent = net.wwan?.ssid || 'Not connected';
-          const wifiSig = document.getElementById('current-wifi-sig');
-          if (wifiSig) wifiSig.textContent = net.wwan?.signal ? `${net.wwan.signal} dBm` : '—';
+          const forgetBtn = document.getElementById('forget-wifi-btn');
+          const sigBadge = document.getElementById('current-wifi-sig-badge');
+          const ipVal = document.getElementById('current-wifi-ip-val');
+          const currentSsid = net.wwan?.ssid;
+          const isConnected = currentSsid && currentSsid !== 'Not connected' && currentSsid !== 'ScanningOnly' && currentSsid !== 'unknown';
+
+          if (wifiSsid) wifiSsid.textContent = isConnected ? currentSsid : 'Not connected';
+          if (forgetBtn) forgetBtn.style.display = isConnected ? 'inline-flex' : 'none';
+          if (sigBadge) {
+            if (isConnected && net.wwan?.signal) {
+              sigBadge.style.display = 'inline-flex';
+              sigBadge.textContent = `${net.wwan.signal} dBm`;
+            } else {
+              sigBadge.style.display = 'none';
+            }
+          }
+          if (ipVal) {
+            ipVal.textContent = (isConnected && net.wwan?.ip) ? `IP: ${net.wwan.ip}` : '';
+          }
         }
       } catch (e) {
         console.error('Fetch network failed:', e);
@@ -2004,6 +2036,21 @@
         }
       } catch (e) {
         alert('Connect failed: ' + e);
+      }
+    }
+
+    async function forgetWifi() {
+      const currentSsid = document.getElementById('current-wifi-ssid')?.textContent || 'this Wi-Fi';
+      if (!confirm(`Forget saved Wi-Fi network '${currentSsid}'?\n\nThe hub will disconnect from this Wi-Fi and return to offline / Ethernet mode until a new network is selected.`)) {
+        return;
+      }
+      try {
+        const res = await fetch('/cgi-bin/api.cgi?action=wifi_forget').then(r => r.json());
+        alert(res.message || 'Wi-Fi network forgotten.');
+        fetchStatus();
+        fetchNetwork();
+      } catch (e) {
+        alert('Failed to forget Wi-Fi: ' + e);
       }
     }
 

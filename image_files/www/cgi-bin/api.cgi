@@ -772,6 +772,44 @@ def connect_5g_wifi(
     }
 
 
+def forget_5g_wifi() -> dict:
+    """Disconnect from Wi-Fi and wipe saved network credentials from both 5GHz radios.
+
+    Disables client interfaces and clears SSIDs/passwords so the hub returns to
+    clean / unconfigured state without hardcoded settings.
+    """
+    # Disable and wipe 5GHz High STA (radio0 / wlan-5gh)
+    run_uci(["set", "wireless.sta_5g.disabled=1"])
+    run_uci(["-q", "delete", "wireless.sta_5g.ssid"])
+    run_uci(["-q", "delete", "wireless.sta_5g.key"])
+    run_uci(["set", "wireless.sta_5g.encryption=none"])
+    run_uci(["-q", "delete", "wireless.sta_5g.ieee80211w"])
+
+    # Disable and wipe 5GHz Low STA (radio2 / wlan-5gl)
+    run_uci(["set", "wireless.sta_5g_low.disabled=1"])
+    run_uci(["-q", "delete", "wireless.sta_5g_low.ssid"])
+    run_uci(["-q", "delete", "wireless.sta_5g_low.key"])
+    run_uci(["set", "wireless.sta_5g_low.encryption=none"])
+    run_uci(["-q", "delete", "wireless.sta_5g_low.ieee80211w"])
+
+    # Keep physical radios active for scanning
+    run_uci(["set", "wireless.radio0.disabled=0"])
+    run_uci(["set", "wireless.radio2.disabled=0"])
+    run_uci(["set", "wireless.radio1.disabled=1"])
+
+    run_uci(["commit", "wireless"])
+
+    try:
+        subprocess.Popen(["wifi", "reload"])
+    except OSError:
+        pass
+
+    return {
+        "success": True,
+        "message": "Wi-Fi network forgotten. Uplink disconnected.",
+    }
+
+
 def get_services_status() -> dict:
     """Gather status and credentials for Sinric Pro, Matterbridge, Z2M, MQTT, and Home Assistant."""
     sinric_cfg = {"app_key": "", "app_secret": ""}
@@ -1327,6 +1365,11 @@ def main():
             output_json({"success": False, "error": "Missing SSID"}, 400)
 
         res = connect_5g_wifi(ssid=ssid, key=key, channel=channel, radio=radio)
+        status_code = 200 if res.get("success") else 400
+        output_json(res, status_code)
+
+    elif action in ("wifi_forget", "forget_wifi", "wifi_disconnect"):
+        res = forget_5g_wifi()
         status_code = 200 if res.get("success") else 400
         output_json(res, status_code)
 

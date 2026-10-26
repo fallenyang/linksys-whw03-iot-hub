@@ -180,6 +180,13 @@ class TestApiCgi:
         assert data["success"] is False
         assert "Missing SSID" in data["error"]
 
+    def test_wifi_forget_action(self):
+        """Test action=wifi_forget clears wireless credentials."""
+        code, data = self.run_cgi("wifi_forget")
+        assert code == 0
+        assert data["success"] is True
+        assert "forgotten" in data["message"].lower()
+
     def test_events_action(self):
         """Test action=events returns events list structure."""
         code, data = self.run_cgi("events")

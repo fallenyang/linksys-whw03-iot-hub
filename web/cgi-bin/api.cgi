@@ -357,23 +357,41 @@ def get_system_status() -> dict:
 
     # Storage
     emmc_mounted = False
-    data_free_mb, data_total_mb = 0, 0
+    emmc_total_mb = 3817
+    try:
+        if os.path.exists("/sys/block/mmcblk0/size"):
+            with open("/sys/block/mmcblk0/size", "r", encoding="utf-8") as f:
+                emmc_total_mb = round(int(f.read().strip()) * 512 / 1048576)
+    except (OSError, ValueError):
+        pass
+
+    data_free_mb, data_total_mb, data_used_mb = 0, 0, 0
     try:
         if os.path.exists("/data") and os.path.ismount("/data"):
             emmc_mounted = True
             st = os.statvfs("/data")
             data_free_mb = round((st.f_bavail * st.f_frsize) / 1048576)
             data_total_mb = round((st.f_blocks * st.f_frsize) / 1048576)
+            data_used_mb = round(((st.f_blocks - st.f_bfree) * st.f_frsize) / 1048576)
     except OSError:
         pass
 
-    rootfs_free_mb, rootfs_total_mb = 0, 0
+    data_used_pct = (
+        round((data_used_mb / data_total_mb) * 100, 1) if data_total_mb else 0.0
+    )
+
+    rootfs_free_mb, rootfs_total_mb, rootfs_used_mb = 0, 0, 0
     try:
         st = os.statvfs("/")
         rootfs_free_mb = round((st.f_bavail * st.f_frsize) / 1048576)
         rootfs_total_mb = round((st.f_blocks * st.f_frsize) / 1048576)
+        rootfs_used_mb = round(((st.f_blocks - st.f_bfree) * st.f_frsize) / 1048576)
     except OSError:
         pass
+
+    rootfs_used_pct = (
+        round((rootfs_used_mb / rootfs_total_mb) * 100, 1) if rootfs_total_mb else 0.0
+    )
 
     cm = get_config_manager() if get_config_manager else None
     devs_count = len(cm.get_devices()) if cm else 0
@@ -408,12 +426,16 @@ def get_system_status() -> dict:
             "remaining": p_rem,
         },
         "storage": {
-            "emmc_total_mb": 3817,
+            "emmc_total_mb": emmc_total_mb,
             "emmc_data_mounted": emmc_mounted,
             "data_free_mb": data_free_mb,
             "data_total_mb": data_total_mb,
+            "data_used_mb": data_used_mb,
+            "data_used_pct": data_used_pct,
             "rootfs_free_mb": rootfs_free_mb,
             "rootfs_total_mb": rootfs_total_mb,
+            "rootfs_used_mb": rootfs_used_mb,
+            "rootfs_used_pct": rootfs_used_pct,
         },
         "matter": matter_creds,
         "zigbee": {

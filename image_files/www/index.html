@@ -630,22 +630,25 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         <div class="metric-card">
           <div class="metric-label">Zigbee 3.0 Radio</div>
           <div class="metric-value" id="zigbee-status-val">Channel 15</div>
-          <div class="metric-sub">Silicon Labs EM3581 • EZSP v8 Port 8888</div>
+          <div class="metric-sub" id="zigbee-status-sub">Silicon Labs EM3581 • EZSP v8 Port 8888</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">Bluetooth LE Radio</div>
           <div class="metric-value" id="ble-status-val">Online</div>
-          <div class="metric-sub">Qualcomm CSR8811 • Theengs Decoder (130+ Brands)</div>
+          <div class="metric-sub" id="ble-status-sub">Qualcomm CSR8811 • Theengs Decoder (130+ Brands)</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">Local MQTT Bus</div>
           <div class="metric-value" id="mqtt-status-val">127.0.0.1:1883</div>
-          <div class="metric-sub">Mosquitto Broker • Decoupled Middleware</div>
+          <div class="metric-sub" id="mqtt-status-sub">Mosquitto Broker • Decoupled Middleware</div>
         </div>
         <div class="metric-card">
           <div class="metric-label">Storage Allocation</div>
-          <div class="metric-value" id="storage-status-val">—</div>
-          <div class="metric-sub">4GB Persistent eMMC (/data/iot-hub)</div>
+          <div class="metric-value" id="storage-status-val">2.3 GB Free <span style="font-size:0.8rem; font-weight:normal; color:var(--text-muted);">/ 3.3 GB</span></div>
+          <div class="progress-bar-container" style="height:4px; background:var(--surface-hover); border-radius:2px; overflow:hidden; margin:4px 0 2px 0;">
+            <div id="storage-progress-bar" style="height:100%; width:24%; background:var(--primary); transition:width 0.3s ease;"></div>
+          </div>
+          <div class="metric-sub" id="storage-status-sub">24% Allocated (778 MB Used) • 4GB eMMC (/data)</div>
         </div>
       </div>
 
@@ -1256,27 +1259,71 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
     }
 
     function renderStatus(data) {
-      if (!data || !data.system) return;
-      const memUsedMb = Math.round((data.system.memory_total_kb - data.system.memory_available_kb) / 1024);
-      const memTotalMb = Math.round(data.system.memory_total_kb / 1024);
-      document.getElementById('mem-status-val').textContent = `${memUsedMb} MB / ${memTotalMb} MB`;
+      if (!data) return;
 
+      // Update Radio & Broker metric cards
+      if (data.zigbee) {
+        const zVal = document.getElementById('zigbee-status-val');
+        if (zVal) zVal.textContent = data.zigbee.status === 'online' ? `Channel ${data.zigbee.channel || 15}` : 'Offline';
+        const zSub = document.getElementById('zigbee-status-sub');
+        if (zSub) zSub.textContent = `Silicon Labs EM3581 • EZSP v8 Port ${data.zigbee.tcp_port || 8888}`;
+      }
+
+      if (data.bluetooth) {
+        const bVal = document.getElementById('ble-status-val');
+        if (bVal) bVal.textContent = data.bluetooth.status === 'online' ? 'Online' : 'Ready';
+        const bSub = document.getElementById('ble-status-sub');
+        if (bSub) bSub.textContent = `${data.bluetooth.chip || 'Qualcomm CSR8811'} • Theengs Decoder (130+ Brands)`;
+      }
+
+      if (data.mqtt) {
+        const mVal = document.getElementById('mqtt-status-val');
+        if (mVal) mVal.textContent = data.mqtt.broker || '127.0.0.1:1883';
+      }
+
+      // Storage Allocation Display
       const storage = data.storage || {};
-      document.getElementById('storage-status-val').textContent = storage.emmc_data_mounted ? `${storage.data_free_mb} MB Free` : 'Not mounted';
+      const storageVal = document.getElementById('storage-status-val');
+      const storageSub = document.getElementById('storage-status-sub');
+      const storageBar = document.getElementById('storage-progress-bar');
 
-      const upIp = document.getElementById('uplink-ip-val');
-      if (upIp) upIp.textContent = data.system.uplink_5g_ip || '—';
-      const upSsid = document.getElementById('uplink-ssid-val');
-      if (upSsid) upSsid.textContent = `SSID: ${data.system.uplink_5g_ssid || '—'}`;
-      const ethIp = document.getElementById('eth-ip-val');
-      if (ethIp) ethIp.textContent = data.system.ethernet_wan_ip || '—';
+      if (storageVal) {
+        if (storage.emmc_data_mounted && storage.data_total_mb) {
+          const freeGb = (storage.data_free_mb / 1024).toFixed(1);
+          const totalGb = (storage.data_total_mb / 1024).toFixed(1);
+          const usedMb = storage.data_used_mb || Math.max(0, storage.data_total_mb - storage.data_free_mb);
+          const usedGb = (usedMb / 1024).toFixed(1);
+          const usedPct = storage.data_used_pct || Math.round((usedMb / storage.data_total_mb) * 100);
 
-      const forgetBtn = document.getElementById('forget-wifi-btn');
-      const wifiSsid = document.getElementById('current-wifi-ssid');
-      const activeSsid = data.system.uplink_5g_ssid;
-      const isConnected = activeSsid && activeSsid !== '—' && activeSsid !== 'Disconnected' && activeSsid !== 'ScanningOnly' && activeSsid !== 'unknown';
-      if (wifiSsid && isConnected) wifiSsid.textContent = activeSsid;
-      if (forgetBtn) forgetBtn.style.display = isConnected ? 'inline-flex' : 'none';
+          storageVal.innerHTML = `${freeGb} GB Free <span style="font-size:0.8rem; font-weight:normal; color:var(--text-muted);">/ ${totalGb} GB</span>`;
+          if (storageSub) {
+            const usedStr = usedMb >= 1024 ? `${usedGb} GB` : `${usedMb} MB`;
+            storageSub.textContent = `${usedPct}% Allocated (${usedStr} Used) • 4GB eMMC (/data)`;
+          }
+          if (storageBar) {
+            storageBar.style.width = `${Math.min(100, Math.max(2, usedPct))}%`;
+            storageBar.style.background = usedPct > 90 ? 'var(--danger)' : usedPct > 75 ? 'var(--warning)' : 'var(--primary)';
+          }
+        } else {
+          storageVal.textContent = 'Not Mounted';
+          if (storageSub) storageSub.textContent = '4GB eMMC /data partition offline';
+          if (storageBar) storageBar.style.width = '0%';
+        }
+      }
+
+      // Wi-Fi & Network Indicators
+      if (data.system) {
+        const forgetBtn = document.getElementById('forget-wifi-btn');
+        const wifiSsid = document.getElementById('current-wifi-ssid');
+        const wifiIp = document.getElementById('current-wifi-ip-val');
+        const activeSsid = data.system.uplink_5g_ssid;
+        const isConnected = activeSsid && activeSsid !== '—' && activeSsid !== 'Disconnected' && activeSsid !== 'ScanningOnly' && activeSsid !== 'unknown';
+        if (wifiSsid && isConnected) wifiSsid.textContent = activeSsid;
+        if (forgetBtn) forgetBtn.style.display = isConnected ? 'inline-flex' : 'none';
+        if (wifiIp && isConnected && data.system.uplink_5g_ip && data.system.uplink_5g_ip !== 'Disconnected') {
+          wifiIp.textContent = `(${data.system.uplink_5g_ip})`;
+        }
+      }
     }
 
     function renderMatter(data) {

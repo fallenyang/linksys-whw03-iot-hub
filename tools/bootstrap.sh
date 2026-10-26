@@ -237,31 +237,27 @@ enforce_network_topology() {
             uci set network.wwan_low.metric='20'
             NET_CHANGED=1
         fi
-        if [ "$(uci get network.wwan6.proto 2>/dev/null)" != "dhcpv6" ]; then
-            log "Configuring IPv6 client interface 'wwan6' for Matter & ZeroConf..."
+        if [ "$(uci get network.wwan6.reqaddress 2>/dev/null)" != "none" ] || [ "$(uci get network.wwan6.reqprefix 2>/dev/null)" != "no" ]; then
+            log "Configuring SLAAC-only IPv6 interface 'wwan6' for Matter & ZeroConf (no stateful DHCPv6 lease)..."
             uci set network.wwan6=interface
             uci set network.wwan6.device='@wwan'
             uci set network.wwan6.proto='dhcpv6'
-            uci set network.wwan6.reqaddress='try'
-            uci set network.wwan6.reqprefix='auto'
+            uci set network.wwan6.reqaddress='none'
+            uci set network.wwan6.reqprefix='no'
             NET_CHANGED=1
         fi
-        if [ "$(uci get network.wwan_low6.proto 2>/dev/null)" != "dhcpv6" ]; then
-            log "Configuring IPv6 client interface 'wwan_low6'..."
+        if [ "$(uci get network.wwan_low6.reqaddress 2>/dev/null)" != "none" ] || [ "$(uci get network.wwan_low6.reqprefix 2>/dev/null)" != "no" ]; then
+            log "Configuring SLAAC-only IPv6 interface 'wwan_low6'..."
             uci set network.wwan_low6=interface
             uci set network.wwan_low6.device='@wwan_low'
             uci set network.wwan_low6.proto='dhcpv6'
-            uci set network.wwan_low6.reqaddress='try'
-            uci set network.wwan_low6.reqprefix='auto'
+            uci set network.wwan_low6.reqaddress='none'
+            uci set network.wwan_low6.reqprefix='no'
             NET_CHANGED=1
         fi
-        if [ "$(uci get network.lan6.proto 2>/dev/null)" != "dhcpv6" ]; then
-            log "Configuring IPv6 client interface 'lan6' on switch 'br-lan'..."
-            uci set network.lan6=interface
-            uci set network.lan6.device='br-lan'
-            uci set network.lan6.proto='dhcpv6'
-            uci set network.lan6.reqaddress='try'
-            uci set network.lan6.reqprefix='auto'
+        if [ -n "$(uci get network.lan6 2>/dev/null)" ]; then
+            log "Removing redundant DHCPv6 client on 'br-lan'..."
+            uci -q delete network.lan6
             NET_CHANGED=1
         fi
 

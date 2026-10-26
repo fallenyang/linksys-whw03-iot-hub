@@ -761,8 +761,8 @@ def connect_5g_wifi(
     run_uci(["set", "network.wwan6=interface"])
     run_uci(["set", "network.wwan6.device=@wwan"])
     run_uci(["set", "network.wwan6.proto=dhcpv6"])
-    run_uci(["set", "network.wwan6.reqaddress=try"])
-    run_uci(["set", "network.wwan6.reqprefix=auto"])
+    run_uci(["set", "network.wwan6.reqaddress=none"])
+    run_uci(["set", "network.wwan6.reqprefix=no"])
 
     run_uci(["set", "network.wwan_low=interface"])
     run_uci(["set", "network.wwan_low.proto=dhcp"])
@@ -772,8 +772,9 @@ def connect_5g_wifi(
     run_uci(["set", "network.wwan_low6=interface"])
     run_uci(["set", "network.wwan_low6.device=@wwan_low"])
     run_uci(["set", "network.wwan_low6.proto=dhcpv6"])
-    run_uci(["set", "network.wwan_low6.reqaddress=try"])
-    run_uci(["set", "network.wwan_low6.reqprefix=auto"])
+    run_uci(["set", "network.wwan_low6.reqaddress=none"])
+    run_uci(["set", "network.wwan_low6.reqprefix=no"])
+    run_uci(["-q", "delete", "network.lan6"])
 
     run_uci(["commit", "wireless"])
     run_uci(["commit", "network"])

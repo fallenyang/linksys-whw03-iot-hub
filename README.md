@@ -72,7 +72,7 @@ The firmware implements a strict separation of concerns between immutable base o
    - **Binary Linking:** Symlinks `ezsp_spi_bridge`, `em3581_btl_tool`, `hub_ctl`, `ble_ctl`, `switchbot_ctl`, and `ezsp-spi-flash` into `/usr/sbin/`.
    - **Init Linking:** Symlinks daemon scripts into `/etc/init.d/` and registers them with `procd`.
    - **WebGUI Assets:** Symlinks `/data/iot-hub/www/index.html` and `/data/iot-hub/www/cgi-bin/api.cgi` into Nginx root (`/www/`).
-   - **Hardware Policy Enforcement:** Re-asserts `wireless.radio1.disabled='1'`, bridges ports `lan` + `wan` into `br-lan`, configures IPv6 client interfaces (`lan6`, `wwan6`), and disables firewall drop daemons.
+   - **Hardware Policy Enforcement:** Re-asserts `wireless.radio1.disabled='1'`, bridges ports `lan` + `wan` into `br-lan`, configures SLAAC-only IPv6 uplink interface (`wwan6`), and disables firewall drop daemons.
 
 ---
 
@@ -276,7 +276,7 @@ The base firmware is constructed using the OpenWrt ImageBuilder for `ipq40xx/gen
             -ppp -ppp-mod-pppoe -firewall4 -nftables-json"
   ```
 - **Rootfs Overlay Injection (`FILES="image_files"`):**
-  - `/etc/config/network`: Bridges `lan` + `wan` into `br-lan`, adds `lan6` and `wwan6`.
+  - `/etc/config/network`: Bridges `lan` + `wan` into `br-lan`, sets SLAAC-only `wwan6`.
   - `/etc/config/wireless`: Puts `radio1` in disabled state, sets `wlan-5gh` and `wlan-5gl` netdevs.
   - `/etc/config/dropbear`: Pre-configures SSH password and root authentication.
   - `/etc/config/uhttpd`: Binds web server to port 80 and `/cgi-bin/`.

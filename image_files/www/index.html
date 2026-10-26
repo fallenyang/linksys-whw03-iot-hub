@@ -578,9 +578,6 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       <button type="button" class="tab-btn" onclick="switchTab('tab-pairing', this)">
         📡 Pairing Center <span id="nav-pairing-indicator" class="badge badge-warning" style="display:none; padding:1px 6px; font-size:0.65rem;">PAIRING</span>
       </button>
-      <button type="button" class="tab-btn" onclick="switchTab('tab-events', this)">
-        📜 Live Events <span id="nav-event-count" class="count-pill">0</span>
-      </button>
       <button type="button" class="tab-btn" onclick="switchTab('tab-automations', this)">
         ⚡ Automations <span id="nav-auto-count" class="count-pill">0</span>
       </button>
@@ -652,15 +649,17 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         </div>
       </div>
 
-      <!-- Quick Recent Activity on Dashboard -->
+      <!-- Recent Device Activity on Dashboard -->
       <div class="card">
         <div class="card-header">
           <div class="card-title">
             <span>📜 Recent Device Activity</span>
+            <span class="badge badge-online"><span class="dot dot-live"></span> Live</span>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="switchTab('tab-events', document.querySelectorAll('.tab-btn')[3])">
-            View Live Stream ➔
-          </button>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="fetchRecentEvents()">🔄 Refresh</button>
+            <button type="button" class="btn btn-outline btn-sm" style="color:var(--danger); border-color:rgba(239,68,68,0.3);" onclick="clearEvents()" title="Clear Recorded Events">🗑️ Clear</button>
+          </div>
         </div>
         <div id="dashboard-recent-events" class="event-feed">
           <div style="font-size:0.8rem; color:var(--text-muted); padding:0.5rem 0;">Loading activity stream…</div>
@@ -772,45 +771,7 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       </div>
     </div>
 
-    <!-- TAB 4: LIVE EVENT MONITOR -->
-    <div id="tab-events" class="tab-panel">
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">
-              <span>📜 Real-Time Device Event Monitor</span>
-              <span class="badge badge-online"><span class="dot dot-live"></span> Live Feed Active</span>
-            </div>
-            <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
-              Persistent SQLite &amp; in-memory telemetry from Zigbee, BLE Theengs Decoder, and Matterbridge.
-            </div>
-          </div>
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <label style="display:flex; align-items:center; gap:6px; font-size:0.75rem; color:var(--text-muted); cursor:pointer;">
-              <input type="checkbox" id="events-auto-refresh-toggle" checked onchange="toggleEventsAutoRefresh()"> Auto-poll (2s)
-            </label>
-            <button type="button" class="btn btn-outline btn-sm" onclick="fetchEvents()">🔄 Refresh</button>
-            <button type="button" class="btn btn-danger btn-sm" onclick="clearEvents()">🗑️ Clear History</button>
-          </div>
-        </div>
-
-        <!-- Protocol Filter Pills -->
-        <div style="display:flex; gap:6px; flex-wrap:wrap; padding-bottom:0.5rem; border-bottom:1px solid var(--border);">
-          <button type="button" class="btn btn-sm btn-outline event-filter-pill active" onclick="filterEvents('all', this)">All Events</button>
-          <button type="button" class="btn btn-sm btn-outline event-filter-pill" onclick="filterEvents('zigbee', this)">Zigbee</button>
-          <button type="button" class="btn btn-sm btn-outline event-filter-pill" onclick="filterEvents('ble', this)">Bluetooth</button>
-          <button type="button" class="btn btn-sm btn-outline event-filter-pill" onclick="filterEvents('cloud', this)">Voice / Cloud</button>
-        </div>
-
-        <div id="events-stream-container" class="event-feed">
-          <div style="font-size:0.8rem; color:var(--text-muted); text-align:center; padding:2rem 0;">
-            Listening for device events…
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 5: AUTOMATIONS -->
+    <!-- TAB 4: AUTOMATIONS -->
     <div id="tab-automations" class="tab-panel">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
         <div>
@@ -1150,13 +1111,6 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         if (btn) btn.classList.add('active');
       }
 
-      if (tabId === 'tab-events') {
-        fetchEvents();
-        startEventsPolling();
-      } else {
-        stopEventsPolling();
-      }
-
       if (tabId === 'tab-services') fetchServices();
       if (tabId === 'tab-settings') { fetchNetwork(); fetchLogs(); }
     }
@@ -1210,7 +1164,7 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
         { key: 'status', url: '/cgi-bin/api.cgi?action=status' },
         { key: 'devices', url: '/cgi-bin/api.cgi?action=devices' },
         { key: 'automations', url: '/cgi-bin/api.cgi?action=automations' },
-        { key: 'events', url: '/cgi-bin/api.cgi?action=events&limit=5' }
+        { key: 'events', url: '/cgi-bin/api.cgi?action=events&limit=10' }
       ];
 
       try {
@@ -1829,50 +1783,17 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
     };
 
     // -------------------------------------------------------------------------
-    // Live Event Monitor & Stream
+    // Recent Device Activity Feed
     // -------------------------------------------------------------------------
 
-    function filterEvents(proto, btnEl) {
-      appState.eventFilter = proto;
-      document.querySelectorAll('#tab-events .event-filter-pill').forEach(b => b.classList.remove('active'));
-      if (btnEl) btnEl.classList.add('active');
-      fetchEvents();
-    }
-
-    function toggleEventsAutoRefresh() {
-      appState.autoRefreshEvents = document.getElementById('events-auto-refresh-toggle').checked;
-      if (appState.autoRefreshEvents) {
-        startEventsPolling();
-      } else {
-        stopEventsPolling();
-      }
-    }
-
-    function startEventsPolling() {
-      if (!appState.eventsPollInterval && appState.autoRefreshEvents) {
-        appState.eventsPollInterval = setInterval(fetchEvents, 2500);
-      }
-    }
-
-    function stopEventsPolling() {
-      if (appState.eventsPollInterval) {
-        clearInterval(appState.eventsPollInterval);
-        appState.eventsPollInterval = null;
-      }
-    }
-
-    async function fetchEvents() {
+    async function fetchRecentEvents() {
       try {
-        const proto = appState.eventFilter || 'all';
-        const res = await fetch(`/cgi-bin/api.cgi?action=events&limit=60&protocol=${encodeURIComponent(proto)}`).then(r => r.json());
+        const res = await fetch('/cgi-bin/api.cgi?action=events&limit=10').then(r => r.json());
         if (res.success && res.events) {
-          appState.events = res.events;
-          document.getElementById('nav-event-count').textContent = res.events.length;
-          renderEvents();
-          renderRecentEvents(res.events.slice(0, 5));
+          renderRecentEvents(res.events);
         }
       } catch (e) {
-        console.error('Fetch events failed:', e);
+        console.error('Fetch recent events failed:', e);
       }
     }
 
@@ -1880,67 +1801,10 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
       if (!confirm('Clear all recorded device event history?')) return;
       try {
         await fetch('/cgi-bin/api.cgi?action=clear_events');
-        appState.events = [];
-        document.getElementById('nav-event-count').textContent = '0';
-        renderEvents();
         renderRecentEvents([]);
       } catch (e) {
         console.error('Clear events failed:', e);
       }
-    }
-
-    function renderEvents() {
-      const container = document.getElementById('events-stream-container');
-      if (!container) return;
-
-      if (!appState.events || appState.events.length === 0) {
-        container.innerHTML = `
-          <div class="empty-state">
-            <svg role="img" aria-label="No Events" viewBox="0 0 24 24"><title>Empty</title><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
-            <h3>No Activity Logged</h3>
-            <p>Waiting for sensor reports, click events, or actuator commands.</p>
-          </div>
-        `;
-        return;
-      }
-
-      container.innerHTML = appState.events.map(ev => {
-        const statusClass = `status-${ev.status || 'info'}`;
-        const icon = ev.icon || '📊';
-        const epoch = getEventEpoch(ev);
-        const ago = timeAgo(epoch);
-        const exactTime = formatEventTime(epoch);
-        const exactDate = formatEventDate(epoch);
-        const protoBadge = (ev.protocol || 'iot').toUpperCase();
-        const hasMeta = ev.metadata && Object.keys(ev.metadata).length > 0;
-        const metaJson = hasMeta ? JSON.stringify(ev.metadata, null, 2) : '';
-
-        return `
-          <div class="event-item ${statusClass}">
-            <div class="event-icon-box">${icon}</div>
-            <div class="event-body">
-              <div class="event-header">
-                <div>
-                  <span class="event-title">${escapeHtml(ev.title || 'Device Event')}</span>
-                  <span class="event-meta"> • ${escapeHtml(ev.device_name || ev.device_id || 'Device')}</span>
-                </div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                  <span class="badge" style="font-size:0.65rem;">${protoBadge}</span>
-                  <span style="font-size:0.72rem; color:var(--text-muted); font-weight:600;" title="${exactDate} ${exactTime}">${exactTime}</span>
-                  <span style="font-size:0.70rem; color:var(--text-subtle);">(${ago})</span>
-                </div>
-              </div>
-              <div class="event-detail">${escapeHtml(ev.detail || '')}</div>
-              ${hasMeta ? `
-                <div style="margin-top:2px;">
-                  <span style="font-size:0.68rem; color:var(--accent); cursor:pointer;" onclick="toggleEventJson(this)">{ } View Payload</span>
-                  <pre class="event-json">${escapeHtml(metaJson)}</pre>
-                </div>
-              ` : ''}
-            </div>
-          </div>
-        `;
-      }).join('');
     }
 
     function renderRecentEvents(events) {
@@ -1954,28 +1818,26 @@ Based on jsqrencode | (C) 2010 tz@execpc.com | GPL v3 License
 
       container.innerHTML = events.map(ev => {
         const epoch = getEventEpoch(ev);
+        const proto = (ev.protocol || 'iot').toUpperCase();
         return `
-        <div style="display:flex; align-items:center; justify-content:space-between; padding:0.4rem 0; border-bottom:1px solid rgba(255,255,255,0.03); font-size:0.8rem;">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span>${ev.icon || '📊'}</span>
-            <strong>${escapeHtml(ev.title || 'Event')}</strong>
-            <span style="color:var(--text-muted);">(${escapeHtml(ev.device_name || 'Device')})</span>
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:0.45rem 0; border-bottom:1px solid rgba(255,255,255,0.04); font-size:0.8rem; gap:10px;">
+            <div style="display:flex; align-items:center; gap:8px; overflow:hidden;">
+              <span style="font-size:1.1rem; flex-shrink:0;">${ev.icon || '📊'}</span>
+              <div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                <strong style="color:var(--text);">${escapeHtml(ev.title || 'Event')}</strong>
+                <span style="color:var(--text-muted); font-size:0.75rem;"> • ${escapeHtml(ev.device_name || ev.device_id || 'Device')}</span>
+                ${ev.detail ? `<div style="font-size:0.72rem; color:var(--text-subtle);">${escapeHtml(ev.detail)}</div>` : ''}
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+              <span class="badge" style="font-size:0.65rem;">${escapeHtml(proto)}</span>
+              <span style="color:var(--text-muted); font-size:0.72rem; font-weight:600;">${formatEventTime(epoch)}</span>
+              <span style="color:var(--text-subtle); font-size:0.70rem;">(${timeAgo(epoch)})</span>
+            </div>
           </div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <span style="color:var(--text-muted); font-size:0.72rem;">${formatEventTime(epoch)}</span>
-            <span style="color:var(--text-subtle); font-size:0.70rem;">(${timeAgo(epoch)})</span>
-          </div>
-        </div>
-      `;
+        `;
       }).join('');
     }
-
-    window.toggleEventJson = function(el) {
-      const pre = el.nextElementSibling;
-      if (pre) {
-        pre.style.display = pre.style.display === 'block' ? 'none' : 'block';
-      }
-    };
 
     // -------------------------------------------------------------------------
     // Automations
